@@ -1,0 +1,358 @@
+/**
+ * خادم تطبيق شركة منصور الرصيص — Google Apps Script
+ * البيانات: ملف Google Sheets — الصور: مجلد في Google Drive (من مساحة Google One)
+ * التثبيت: الصق هذا الملف كاملاً، شغّل الدالة setup مرة واحدة، ثم Deploy كـ Web app
+ * (Execute as: Me — Who has access: Anyone)
+ */
+
+var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config'];
+var TOKEN_DAYS = 30;
+var APP_NAME = 'شركة منصور الرصيص';
+
+/* ============ التهيئة ============ */
+function setup() {
+  var ss = book_();
+  photosFolder_();
+  ensureUsers_();
+  Logger.log('جاهز ✅ ملف البيانات: ' + ss.getUrl());
+}
+
+function props_() { return PropertiesService.getScriptProperties(); }
+
+function mainFolder_() {
+  var p = props_(), id = p.getProperty('FOLDER_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+  var f = DriveApp.createFolder(APP_NAME + ' — تطبيق الجرد');
+  p.setProperty('FOLDER_ID', f.getId());
+  return f;
+}
+
+function photosFolder_() {
+  var p = props_(), id = p.getProperty('PHOTOS_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+  var f = mainFolder_().createFolder('الصور');
+  p.setProperty('PHOTOS_ID', f.getId());
+  return f;
+}
+
+function book_() {
+  var p = props_(), id = p.getProperty('BOOK_ID'), ss = null;
+  if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; } }
+  if (!ss) {
+    ss = SpreadsheetApp.create(APP_NAME + ' — قاعدة بيانات الجرد');
+    p.setProperty('BOOK_ID', ss.getId());
+    var r = ss.getSheets()[0];
+    r.setName('records');
+    r.appendRow(['type', 'id', 'updatedAt', 'deleted', 'json']);
+    ss.insertSheet('creds').appendRow(['userId', 'salt', 'pinHash', 'vaultHash']);
+    ss.insertSheet('photos').appendRow(['id', 'fileId', 'createdAt']);
+    try { DriveApp.getFileById(ss.getId()).moveTo(mainFolder_()); } catch (e) {}
+  }
+  return ss;
+}
+
+function sheet_(name) { return book_().getSheetByName(name); }
+
+/* ============ السجلات ============ */
+function readRecords_() {
+  var sh = sheet_('records'), v = sh.getDataRange().getValues(), rows = [];
+  for (var i = 1; i < v.length; i++) {
+    rows.push({ row: i + 1, type: String(v[i][0]), id: String(v[i][1]), updatedAt: Number(v[i][2]) || 0,
+      deleted: v[i][3] === true || v[i][3] === 'TRUE', json: String(v[i][4] || '') });
+  }
+  return { sh: sh, rows: rows };
+}
+
+function recData_(r) { try { return r.json ? JSON.parse(r.json) : null; } catch (e) { return null; } }
+
+function writeRecords_(list) {
+  // list: [{type,id,data,deleted}]
+  if (!list.length) return Date.now();
+  var all = readRecords_(), idx = {}, now = Date.now(), appends = [];
+  all.rows.forEach(function (r) { idx[r.type + '|' + r.id] = r; });
+  list.forEach(function (x) {
+    var key = x.type + '|' + x.id, ex = idx[key];
+    var json = x.deleted ? '' : JSON.stringify(x.data);
+    var row = [x.type, x.id, now, !!x.deleted, json];
+    if (ex) { all.sh.getRange(ex.row, 1, 1, 5).setValues([row]); ex.json = json; ex.deleted = !!x.deleted; ex.updatedAt = now; }
+    else { appends.push(row); idx[key] = { type: x.type, id: x.id, json: json, deleted: !!x.deleted }; }
+  });
+  if (appends.length) all.sh.getRange(all.sh.getLastRow() + 1, 1, appends.length, 5).setValues(appends);
+  return now;
+}
+
+function findRecord_(type, id) {
+  var rows = readRecords_().rows;
+  for (var i = 0; i < rows.length; i++) if (rows[i].type === type && rows[i].id === id && !rows[i].deleted) return recData_(rows[i]);
+  return null;
+}
+
+function allOf_(type, rows) {
+  return (rows || readRecords_().rows).filter(function (r) { return r.type === type && !r.deleted; }).map(recData_).filter(Boolean);
+}
+
+/* ============ المستخدمون والرموز ============ */
+function hash_(salt, pin) {
+  var d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '::' + pin, Utilities.Charset.UTF_8);
+  return Utilities.base64Encode(d);
+}
+
+function creds_() {
+  var sh = sheet_('creds'), v = sh.getDataRange().getValues(), m = {};
+  for (var i = 1; i < v.length; i++) m[String(v[i][0])] = { row: i + 1, salt: String(v[i][1]), pinHash: String(v[i][2]), vaultHash: String(v[i][3]) };
+  return { sh: sh, map: m };
+}
+
+function setCreds_(userId, pin, vaultPin) {
+  var c = creds_(), ex = c.map[userId];
+  var salt = ex ? ex.salt : Utilities.getUuid();
+  var pinHash = pin ? hash_(salt, pin) : (ex ? ex.pinHash : '');
+  var vaultHash = vaultPin ? hash_(salt, 'vault:' + vaultPin) : (ex ? ex.vaultHash : '');
+  var row = [userId, salt, pinHash, vaultHash];
+  if (ex) c.sh.getRange(ex.row, 1, 1, 4).setValues([row]); else c.sh.appendRow(row);
+}
+
+function ensureUsers_() {
+  if (allOf_('users').length) return;
+  var users = [
+    { id: 'u_mansour', name: 'الشيخ منصور عبدالمحسن الرصيص', title: 'المدير العام', user: 'mansour', role: 'admin', vault: true, mustChange: false, deviceId: null },
+    { id: 'u_abdulraoof', name: 'المهندس عبدالرؤوف حسن', user: 'abdulraoof', role: 'admin', vault: true, mustChange: true, keyMaster: true, deviceId: null },
+    { id: 'u_sultan', name: 'الشيخ سلطان بن منصور الرصيص', user: 'sultan', role: 'admin', vault: true, mustChange: false, deviceId: null }
+  ];
+  writeRecords_(users.map(function (u) { return { type: 'users', id: u.id, data: u }; }));
+  setCreds_('u_abdulraoof', '1234', '');
+}
+
+/* ============ الجلسات ============ */
+function newToken_(info) {
+  var t = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  info.exp = Date.now() + TOKEN_DAYS * 864e5;
+  props_().setProperty('tok_' + t, JSON.stringify(info));
+  return t;
+}
+
+function session_(token) {
+  if (!token) return null;
+  var raw = props_().getProperty('tok_' + token);
+  if (!raw) return null;
+  var s = JSON.parse(raw);
+  if (s.exp < Date.now()) { props_().deleteProperty('tok_' + token); return null; }
+  return s;
+}
+
+function cleanTokens_() {
+  var p = props_(), all = p.getProperties(), now = Date.now();
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf('tok_') === 0) { try { if (JSON.parse(all[k]).exp < now) p.deleteProperty(k); } catch (e) { p.deleteProperty(k); } }
+  });
+}
+
+function tooMany_(key) {
+  var c = CacheService.getScriptCache(), n = Number(c.get('fail_' + key) || 0);
+  return n >= 8;
+}
+function failed_(key) {
+  var c = CacheService.getScriptCache(), n = Number(c.get('fail_' + key) || 0) + 1;
+  c.put('fail_' + key, String(n), 900);
+}
+
+/* ============ نقطة الدخول ============ */
+function doGet() {
+  return ContentService.createTextOutput('خادم ' + APP_NAME + ' يعمل ✅');
+}
+
+function doPost(e) {
+  var req;
+  try { req = JSON.parse(e.postData.contents); } catch (err) { return out_({ ok: false, error: 'bad_request' }); }
+  try {
+    var fn = ACTIONS[req.action];
+    if (!fn) return out_({ ok: false, error: 'unknown_action' });
+    if (fn.open) return out_(fn(req));
+    var s = session_(req.token);
+    if (!s) return out_({ ok: false, error: 'auth' });
+    if (s.kind === 'staff') {
+      var me = findRecord_('users', s.uid);
+      if (!me) return out_({ ok: false, error: 'auth' });
+      s.me = me;
+    }
+    return out_(fn(req, s));
+  } catch (err) {
+    return out_({ ok: false, error: String(err && err.message || err) });
+  }
+}
+
+function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+function locked_(f) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try { return f(); } finally { lock.releaseLock(); }
+}
+
+/* ============ العمليات ============ */
+var ACTIONS = {};
+
+ACTIONS.ping = function () { return { ok: true, now: Date.now() }; };
+ACTIONS.ping.open = true;
+
+ACTIONS.login = function (req) {
+  ensureUsers_();
+  var un = String(req.user || '').trim().toLowerCase(), pin = String(req.pin || '');
+  if (!un || !pin) return { ok: false, error: 'أدخل اسم المستخدم والرمز' };
+  if (tooMany_(un)) return { ok: false, error: 'محاولات كثيرة — حاول بعد 15 دقيقة' };
+  var users = allOf_('users'), me = null;
+  for (var i = 0; i < users.length; i++) if (String(users[i].user).toLowerCase() === un) me = users[i];
+  var c = me && creds_().map[me.id];
+  if (!me || !c || !c.pinHash || hash_(c.salt, pin) !== c.pinHash) { failed_(un); return { ok: false, error: 'بيانات الدخول غير صحيحة' }; }
+  if (Math.random() < 0.05) cleanTokens_();
+  return { ok: true, token: newToken_({ kind: 'staff', uid: me.id }), me: me, mustChange: !!me.mustChange };
+};
+ACTIONS.login.open = true;
+
+ACTIONS.tenantLogin = function (req) {
+  var no = String(req.contractNo || '').trim(), ph = String(req.phone || '').replace(/\D/g, '');
+  if (!no || ph.length < 9) return { ok: false, error: 'أدخل رقم العقد ورقم الجوال' };
+  if (tooMany_('t_' + no)) return { ok: false, error: 'محاولات كثيرة — حاول بعد 15 دقيقة' };
+  var cs = allOf_('contracts'), c = null;
+  for (var i = 0; i < cs.length; i++) {
+    var cp = String(cs[i].phone || '').replace(/\D/g, '');
+    if (String(cs[i].no) === no && cp.slice(-9) === ph.slice(-9)) c = cs[i];
+  }
+  if (!c) { failed_('t_' + no); return { ok: false, error: 'لا يوجد عقد مطابق لرقم العقد والجوال' }; }
+  return { ok: true, token: newToken_({ kind: 'tenant', contractId: c.id, unitId: c.unitId }), contract: c };
+};
+ACTIONS.tenantLogin.open = true;
+
+ACTIONS.pull = function (req, s) {
+  var since = Number(req.since) || 0, rows = readRecords_().rows, now = Date.now();
+  var changed = rows.filter(function (r) { return r.updatedAt > since; });
+  var allow;
+  if (s.kind === 'tenant') {
+    var unit = null, units = allOf_('units', rows);
+    for (var i = 0; i < units.length; i++) if (units[i].id === s.unitId) unit = units[i];
+    allow = function (r, d) {
+      if (r.type === 'contracts') return r.id === s.contractId;
+      if (r.type === 'units') return r.id === s.unitId;
+      if (r.type === 'buildings') return unit && r.id === unit.bId;
+      if (r.type === 'inspections') return d && d.unitId === s.unitId && d.status === 'approved';
+      if (r.type === 'tickets') return d && d.unitId === s.unitId && d.from === 'tenant';
+      return r.type === 'config';
+    };
+  } else if (s.me.role === 'tech') {
+    allow = function (r, d) {
+      if (r.type === 'tickets') return d && d.techId === s.me.id;
+      if (r.type === 'users') return r.id === s.me.id;
+      return r.type === 'buildings' || r.type === 'units' || r.type === 'config';
+    };
+  } else {
+    allow = function () { return true; };
+  }
+  var out = [];
+  changed.forEach(function (r) {
+    var d = r.deleted ? null : recData_(r);
+    if (r.deleted) { out.push({ type: r.type, id: r.id, deleted: true }); return; }
+    if (allow(r, d)) out.push({ type: r.type, id: r.id, data: d });
+  });
+  return { ok: true, now: now, records: out };
+};
+
+ACTIONS.push = function (req, s) {
+  var list = (req.records || []).filter(function (x) { return x && TYPES.indexOf(x.type) >= 0 && x.id; });
+  var accepted = [], rejected = [];
+  return locked_(function () {
+    list.forEach(function (x) {
+      var ok = false;
+      if (s.kind === 'tenant') {
+        if (x.type === 'tickets' && !x.deleted && x.data && x.data.unitId === s.unitId && x.data.from === 'tenant') ok = true;
+        if (x.type === 'contracts' && x.id === s.contractId && !x.deleted && x.data) {
+          var cur = findRecord_('contracts', x.id);
+          if (cur) { cur.signed = !!x.data.signed; cur.signedAt = x.data.signedAt || null; cur.signature = x.data.signature || null; x.data = cur; ok = true; }
+        }
+      } else if (x.type === 'users') {
+        if (s.me.keyMaster) {
+          ok = true;
+          if (x.data) { delete x.data.pin; delete x.data.vaultPin; }
+        }
+      } else if (s.me.role === 'tech') {
+        ok = (x.type === 'tickets' || x.type === 'units') && !x.deleted;
+      } else {
+        ok = true;
+      }
+      (ok ? accepted : rejected).push(x);
+    });
+    var now = writeRecords_(accepted);
+    return { ok: true, now: now, accepted: accepted.length, rejected: rejected.map(function (x) { return x.type + '|' + x.id; }) };
+  });
+};
+
+ACTIONS.setCreds = function (req, s) {
+  if (s.kind !== 'staff') return { ok: false, error: 'غير مسموح' };
+  var target = String(req.userId || ''), self = target === s.me.id;
+  if (!s.me.keyMaster && !(self && s.me.mustChange)) return { ok: false, error: 'إدارة الرموز للمهندس عبدالرؤوف فقط' };
+  var pin = String(req.pin || ''), vp = String(req.vaultPin || '');
+  if (pin && pin.length < 6) return { ok: false, error: 'الرمز السري 6 خانات على الأقل' };
+  return locked_(function () {
+    setCreds_(target, pin, vp);
+    if (self && s.me.mustChange && pin) { s.me.mustChange = false; writeRecords_([{ type: 'users', id: s.me.id, data: s.me }]); }
+    return { ok: true };
+  });
+};
+
+ACTIONS.verifyVault = function (req, s) {
+  if (s.kind !== 'staff' || !s.me.vault) return { ok: false, error: 'لا تملك صلاحية الخزنة' };
+  var c = creds_().map[s.me.id];
+  if (!c || !c.vaultHash) return { ok: false, error: 'لم يُحدَّد رمز خزنة لحسابك — تواصل مع المهندس عبدالرؤوف' };
+  if (tooMany_('v_' + s.me.id)) return { ok: false, error: 'محاولات كثيرة — حاول بعد 15 دقيقة' };
+  if (hash_(c.salt, 'vault:' + String(req.vaultPin || '')) !== c.vaultHash) { failed_('v_' + s.me.id); return { ok: false, error: 'رمز الخزنة غير صحيح' }; }
+  return { ok: true };
+};
+
+ACTIONS.bindDevice = function (req, s) {
+  if (s.kind !== 'staff') return { ok: false, error: 'غير مسموح' };
+  return locked_(function () {
+    var me = findRecord_('users', s.me.id);
+    if (me.deviceId && me.deviceId !== req.deviceId) return { ok: false, error: 'حسابك مربوط بجهاز آخر' };
+    if (!me.deviceId) { me.deviceId = String(req.deviceId || ''); writeRecords_([{ type: 'users', id: me.id, data: me }]); }
+    return { ok: true, user: me };
+  });
+};
+
+ACTIONS.resetDevice = function (req, s) {
+  if (s.kind !== 'staff' || !s.me.keyMaster) return { ok: false, error: 'غير مسموح' };
+  return locked_(function () {
+    var u = findRecord_('users', String(req.userId || ''));
+    if (!u) return { ok: false, error: 'مستخدم غير موجود' };
+    u.deviceId = null; writeRecords_([{ type: 'users', id: u.id, data: u }]);
+    return { ok: true, user: u };
+  });
+};
+
+ACTIONS.upPhoto = function (req, s) {
+  var id = String(req.id || ''), data = String(req.data || '');
+  var m = data.match(/^data:(image\/[a-z]+);base64,(.+)$/);
+  if (!id || !m) return { ok: false, error: 'صورة غير صالحة' };
+  return locked_(function () {
+    var sh = sheet_('photos'), v = sh.getDataRange().getValues();
+    for (var i = 1; i < v.length; i++) if (String(v[i][0]) === id) return { ok: true, existed: true };
+    var blob = Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], id + (m[1] === 'image/png' ? '.png' : '.jpg'));
+    var f = photosFolder_().createFile(blob);
+    sh.appendRow([id, f.getId(), Date.now()]);
+    return { ok: true };
+  });
+};
+
+ACTIONS.getPhotos = function (req) {
+  var ids = (req.ids || []).slice(0, 12).map(String), want = {}, out = {};
+  ids.forEach(function (x) { want[x] = true; });
+  var v = sheet_('photos').getDataRange().getValues();
+  for (var i = 1; i < v.length; i++) {
+    var id = String(v[i][0]);
+    if (want[id]) {
+      try {
+        var b = DriveApp.getFileById(String(v[i][1])).getBlob();
+        out[id] = 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes());
+      } catch (e) {}
+    }
+  }
+  return { ok: true, photos: out };
+};
