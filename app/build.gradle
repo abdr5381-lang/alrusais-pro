@@ -18,6 +18,12 @@ android {
     // حتى يقبل الجوال كل تحديث فوق النسخة المثبتة
     def ksB64 = System.getenv('ALRUSAIS_KEYSTORE')
     def ksPass = System.getenv('ALRUSAIS_KEYSTORE_PASSWORD')
+    // أو قيمة واحدة ALRUSAIS_SIGNING: السطر الأول كلمة المرور، والثاني المفتاح
+    def combined = System.getenv('ALRUSAIS_SIGNING')
+    if (combined && !(ksB64 && ksPass)) {
+        def parts = combined.trim().split(/\s+/)
+        if (parts.length >= 2) { ksPass = parts[0]; ksB64 = parts[1] }
+    }
     def hasKey = ksB64 && ksPass
     if (hasKey) {
         def ksFile = new File(project.buildDir, 'alrusais.jks')

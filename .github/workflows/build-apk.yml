@@ -21,6 +21,7 @@ jobs:
         env:
           ALRUSAIS_KEYSTORE: ${{ secrets.ALRUSAIS_KEYSTORE }}
           ALRUSAIS_KEYSTORE_PASSWORD: ${{ secrets.ALRUSAIS_KEYSTORE_PASSWORD }}
+          ALRUSAIS_SIGNING: ${{ secrets.ALRUSAIS_SIGNING }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
