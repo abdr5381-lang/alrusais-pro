@@ -5,7 +5,8 @@
  * (Execute as: Me — Who has access: Anyone)
  */
 
-var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config'];
+var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance'];
+var GEO_RADIUS = 10; // متر — نطاق الحضور حول موقع العمل
 var TOKEN_DAYS = 30;
 var APP_NAME = 'شركة منصور الرصيص';
 
@@ -238,6 +239,12 @@ ACTIONS.pull = function (req, s) {
       if (r.type === 'tickets') return d && d.unitId === s.unitId && d.from === 'tenant';
       return r.type === 'config';
     };
+  } else if (s.me.role === 'marketing') {
+    allow = function (r, d) {
+      if (r.type === 'attendance') return d && d.userId === s.me.id;
+      if (r.type === 'marketers' || r.type === 'users') return r.id === s.me.id;
+      return r.type === 'buildings' || r.type === 'units' || r.type === 'config';
+    };
   } else if (s.me.role === 'tech') {
     allow = function (r, d) {
       if (r.type === 'tickets') return d && d.techId === s.me.id;
@@ -245,12 +252,12 @@ ACTIONS.pull = function (req, s) {
       return r.type === 'buildings' || r.type === 'units' || r.type === 'config';
     };
   } else {
-    allow = function () { return true; };
+    allow = function (r) { return r.type !== 'attendance' || !!s.me.vault; };
   }
   var out = [];
   changed.forEach(function (r) {
     var d = r.deleted ? null : recData_(r);
-    if (r.deleted) { out.push({ type: r.type, id: r.id, deleted: true }); return; }
+    if (r.deleted) { if (r.type !== 'attendance') out.push({ type: r.type, id: r.id, deleted: true }); return; }
     if (allow(r, d)) out.push({ type: r.type, id: r.id, data: d });
   });
   return { ok: true, now: now, records: out };
@@ -268,11 +275,18 @@ ACTIONS.push = function (req, s) {
           var cur = findRecord_('contracts', x.id);
           if (cur) { cur.signed = !!x.data.signed; cur.signedAt = x.data.signedAt || null; cur.signature = x.data.signature || null; x.data = cur; ok = true; }
         }
+      } else if (x.type === 'attendance') {
+        var res = attendanceCheck_(x, s);
+        if (res.ok) { x.data = res.data; ok = true; } else { x.reason = res.error; }
+      } else if (x.type === 'marketers') {
+        ok = !!s.me.keyMaster;
       } else if (x.type === 'users') {
         if (s.me.keyMaster) {
           ok = true;
           if (x.data) { delete x.data.pin; delete x.data.vaultPin; }
         }
+      } else if (s.me.role === 'marketing') {
+        ok = false;
       } else if (s.me.role === 'tech') {
         ok = (x.type === 'tickets' || x.type === 'units') && !x.deleted;
       } else {
@@ -281,9 +295,37 @@ ACTIONS.push = function (req, s) {
       (ok ? accepted : rejected).push(x);
     });
     var now = writeRecords_(accepted);
-    return { ok: true, now: now, accepted: accepted.length, rejected: rejected.map(function (x) { return x.type + '|' + x.id; }) };
+    return { ok: true, now: now, accepted: accepted.length, rejected: rejected.map(function (x) { return x.type + '|' + x.id; }),
+      reasons: rejected.filter(function (x) { return x.reason; }).map(function (x) { return x.reason; }) };
   });
 };
+
+/* الحضور والانصراف: لا يُعدَّل ولا يُحذف — يسجّله صاحبه فقط، وتوقيت الخادم هو المعتمد */
+function distM_(a, b) {
+  var R = 6371000, r = function (x) { return x * Math.PI / 180; };
+  var dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
+  var h = Math.pow(Math.sin(dLa / 2), 2) + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.pow(Math.sin(dLo / 2), 2);
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function attendanceCheck_(x, s) {
+  if (s.kind !== 'staff' || s.me.role !== 'marketing') return { ok: false, error: 'تسجيل الحضور لموظفي التسويق فقط' };
+  if (x.deleted || !x.data || x.data.userId !== s.me.id) return { ok: false, error: 'غير مسموح' };
+  var prof = findRecord_('marketers', s.me.id);
+  if (!prof || prof.lat == null || prof.lng == null) return { ok: false, error: 'لم يُحدَّد موقع عملك بعد' };
+  var now = Date.now(), cur = findRecord_('attendance', x.id), d = x.data;
+  if (!cur) {
+    if (!d.inGps || !d.inPhoto) return { ok: false, error: 'الحضور يحتاج الموقع والصورة' };
+    var dist = distM_(d.inGps, { lat: Number(prof.lat), lng: Number(prof.lng) });
+    if (dist > GEO_RADIUS) return { ok: false, error: 'أنت خارج موقع العمل (' + Math.round(dist) + ' م)' };
+    return { ok: true, data: { id: x.id, userId: s.me.id, date: d.date, inAt: now, inGps: d.inGps, inDist: Math.round(dist * 10) / 10, inPhoto: d.inPhoto,
+      shiftStart: prof.shiftStart || '', shiftEnd: prof.shiftEnd || '', outAt: null, outGps: null } };
+  }
+  if (cur.outAt) return { ok: false, error: 'سُجّل الانصراف مسبقاً' };
+  if (!d.outGps) return { ok: false, error: 'الانصراف يحتاج الموقع' };
+  cur.outAt = now; cur.outGps = d.outGps;
+  cur.outDist = Math.round(distM_(d.outGps, { lat: Number(prof.lat), lng: Number(prof.lng) }) * 10) / 10;
+  return { ok: true, data: cur };
+}
 
 ACTIONS.setCreds = function (req, s) {
   if (s.kind !== 'staff') return { ok: false, error: 'غير مسموح' };

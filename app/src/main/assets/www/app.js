@@ -32,7 +32,8 @@ let S;
 /* ================= الخادم السحابي (Google Apps Script) ================= */
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
-const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users'];
+const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
+const MERGE_COLS = COLS.concat(['attendance']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
 let SESSION = null, SNAP = {}, syncing = false, syncTimer = null, pendingPhotos = [], lastSyncOk = 0;
 
 async function api(action, data = {}) {
@@ -53,7 +54,7 @@ function cleanRec(t, r) { if (t === 'users') { const x = Object.assign({}, r); d
 function snapshotMap() {
   const m = {};
   COLS.forEach(t => (S[t] || []).forEach(r => { if (r && r.id) m[t + '|' + r.id] = JSON.stringify(cleanRec(t, r)); }));
-  m['config|main'] = JSON.stringify({ custody: S.custody, prices: S.prices });
+  m['config|main'] = JSON.stringify({ custody: S.custody, prices: S.prices, vaultLimit: S.vaultLimit || 3 });
   return m;
 }
 function diffCount() {
@@ -67,8 +68,8 @@ function mergeRemote(recs, skip) {
   for (const r of recs) {
     const key = r.type + '|' + r.id;
     if (skip && skip.has(key)) continue;
-    if (r.type === 'config') { if (!r.deleted && r.data) { if (r.data.custody) S.custody = r.data.custody; if (r.data.prices) S.prices = r.data.prices; } continue; }
-    if (!COLS.includes(r.type)) continue;
+    if (r.type === 'config') { if (!r.deleted && r.data) { if (r.data.custody) S.custody = r.data.custody; if (r.data.prices) S.prices = r.data.prices; if (r.data.vaultLimit) S.vaultLimit = r.data.vaultLimit; } continue; }
+    if (!MERGE_COLS.includes(r.type)) continue;
     const arr = S[r.type] || (S[r.type] = []); const i = arr.findIndex(x => x.id === r.id);
     if (r.deleted) { if (i >= 0) arr.splice(i, 1); }
     else if (i >= 0) arr[i] = r.data; else arr.push(r.data);
@@ -125,7 +126,7 @@ async function save() { await kvSet('state', S); renderHeaderSync(); if (CLOUD &
 
 const STEPS = ['باب الشقة برقمها', 'عداد الكهرباء', 'الصالة', 'الغرف', 'المطبخ', 'دورة المياه'];
 const STATUS = { rented: 'مؤجرة', vacant_ready: 'شاغرة جاهزة', vacant_check: 'شاغرة تحتاج مطابقة', maint: 'تحت الصيانة' };
-const ROLES = { admin: 'مدير (صلاحية كاملة)', inspector: 'مراقب جرد', tech: 'فني صيانة' };
+const ROLES = { admin: 'مدير (صلاحية كاملة)', inspector: 'مراقب جرد', tech: 'فني صيانة', marketing: 'التسويق' };
 
 /* ================= أيقونات الهوية (خطوط ذهبية بإطار سداسي) ================= */
 const IC = {
@@ -190,7 +191,7 @@ function dist(a, b) { const R = 6371000, r = x => x * Math.PI / 180; const dLa =
 
 /* ================= الكاميرا الحية + الختم ================= */
 let camStream = null;
-function liveCamera(title, stampLines) {
+function liveCamera(title, stampLines, facing = 'environment') {
   return new Promise(async (resolve) => {
     const ov = $('#overlay');
     ov.innerHTML = `<video autoplay playsinline muted></video><div class="camtop">📷 ${esc(title)}</div>
@@ -200,7 +201,7 @@ function liveCamera(title, stampLines) {
     const v = ov.querySelector('video');
     const close = r => { if (camStream) camStream.getTracks().forEach(t => t.stop()); camStream = null; ov.style.display = 'none'; ov.innerHTML = ''; resolve(r); };
     try {
-      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
       v.srcObject = camStream;
     } catch (e) { toast('تعذر فتح الكاميرا — تأكد من صلاحية الكاميرا'); if (A) A.openSettings(); return close(null); }
     $('#camx').onclick = () => close(null);
@@ -242,7 +243,7 @@ function hdr(title, back = true) {
   const who = ME ? `${esc(ME.name)}<small> · ${esc(ME.title || ROLES[ME.role])}</small>` : TENANT ? `${esc(TENANT.tenant)}<small> · مستأجر</small>` : '';
   return `<div class="hdr">${back && stack.length > 1 ? `<button class="ib" onclick="appBack()">${ic('back')}</button>` : LOGO('hlogo')}
     <div class="who"><b>${esc(title || 'شركة منصور عبدالمحسن الرصيص العقارية')}</b><small>${who}</small></div>
-    ${ME && ME.role !== 'tech' ? `<button class="ib" id="sync" onclick="syncNow()"></button><button class="ib" onclick="showNotifs()">${ic('bell')}${n ? `<span class="badge">${n}</span>` : ''}</button>` : ''}
+    ${ME && !['tech', 'marketing'].includes(ME.role) ? `<button class="ib" id="sync" onclick="syncNow()"></button><button class="ib" onclick="showNotifs()">${ic('bell')}${n ? `<span class="badge">${n}</span>` : ''}</button>` : ''}
     <button class="ib" onclick="logout()">${ic('logout')}</button></div>${ME && ME.role === 'admin' ? `<div class="hdr2"><button class="tb" onclick="openSettings('b')">${ic('settings')} الإعدادات</button>${ME.keyMaster ? `<button class="tb" onclick="openSettings('s')">${ic('users')} المستخدمون</button>` : ''}</div>` : ''}`;
 }
 function renderHeaderSync() {
@@ -269,7 +270,7 @@ function loginScreen(tab = 'staff') {
   <div class="tabs"><button class="btn ${tab === 'staff' ? '' : 'sec'} sm" onclick="loginTab('staff')">دخول الموظفين</button><button class="btn ${tab === 'tenant' ? '' : 'sec'} sm" onclick="loginTab('tenant')">بوابة المستأجر</button></div>
   ${tab === 'staff' ? `
     <label>اسم المستخدم</label><input id="lu" autocomplete="off">
-    <label>الرمز السري</label><input id="lp" type="password" inputmode="numeric">
+    <label>الرمز السري (أحرف أو أرقام)</label><input id="lp" type="password" autocomplete="off">
     <button class="btn" onclick="doLogin()">دخول</button>
     <p class="muted center">الرموز يصدرها المهندس عبدالرؤوف حسن — تواصل معه للحصول على رمزك</p>` : `
     <label>رقم عقد الإيجار</label><input id="tc">
@@ -281,7 +282,7 @@ window.loginTab = t => { stack = []; view(loginScreen, t); };
 async function enterApp() {
   stack = [];
   if (ME.mustChange) return firstChange(ME);
-  view(ME.role === 'tech' ? techHome : home);
+  view(ME.role === 'tech' ? techHome : ME.role === 'marketing' ? marketingHome : home);
   setTimeout(pushAlerts, 800);
 }
 async function cloudLogin(un, pw) {
@@ -330,14 +331,14 @@ function firstChange(u) {
     <p class="muted">هذا أول دخول لك. اختر رمزاً سرياً خاصاً بك بدل الرمز المؤقت.</p>
     <label>الرمز السري الجديد (6 خانات على الأقل)</label><input id="np1" type="password">
     <label>تأكيد الرمز السري</label><input id="np2" type="password">
-    ${u.vault ? `<label>رمز الخزنة (2FA) — 4 أرقام على الأقل ومختلف عن الرمز السري</label><input id="nvp" type="password" inputmode="numeric">` : ''}
+    ${u.vault ? `<label>رمز الخزنة (2FA) — 4 خانات على الأقل (أحرف أو أرقام) ومختلف عن الرمز السري</label><input id="nvp" type="password">` : ''}
     <button class="btn" id="npsave">حفظ والدخول</button></div>`;
   document.body.appendChild(m);
   m.querySelector('#npsave').onclick = async () => {
     const a = m.querySelector('#np1').value, b = m.querySelector('#np2').value, v = u.vault ? m.querySelector('#nvp').value.trim() : '';
     if (a.length < 6) return toast('الرمز السري 6 خانات على الأقل');
     if (a === '1234' || a !== b) return toast('الرمزان غير متطابقين أو الرمز ضعيف');
-    if (u.vault && (v.length < 4 || v === a)) return toast('رمز الخزنة 4 أرقام على الأقل ومختلف عن الرمز السري');
+    if (u.vault && (v.length < 4 || v === a)) return toast('رمز الخزنة 4 خانات على الأقل ومختلف عن الرمز السري');
     if (CLOUD) {
       if (!navigator.onLine) return toast('تغيير الرموز يحتاج اتصالاً بالإنترنت');
       toast('جاري الحفظ…');
@@ -350,7 +351,7 @@ function firstChange(u) {
       m.remove(); toast('تم حفظ رموزك ✅'); return enterApp();
     }
     u.pin = a; if (u.vault) u.vaultPin = v; u.mustChange = false;
-    await save(); m.remove(); toast('تم حفظ رموزك'); view(u.role === 'tech' ? techHome : home);
+    await save(); m.remove(); toast('تم حفظ رموزك'); view(u.role === 'tech' ? techHome : u.role === 'marketing' ? marketingHome : home);
   };
 }
 window.tenantCloud = async () => {
@@ -390,7 +391,7 @@ function notifications() {
   return out;
 }
 function pushAlerts() {
-  if (!A || !ME || ME.role === 'tech') return;
+  if (!A || !ME || ['tech', 'marketing'].includes(ME.role)) return;
   const fresh = notifications().filter(x => !S.notifRead.includes(x.k));
   if (fresh.length) A.notify('شركة منصور الرصيص', fresh.length === 1 ? `${fresh[0].t}: ${fresh[0].b}` : `لديك ${fresh.length} تنبيهات جديدة: ${fresh.slice(0, 3).map(x => x.t).join('، ')}`);
 }
@@ -417,6 +418,7 @@ function home() {
     <button class="act gold" onclick="openVault()">${hexIc('vault', true)}<b>خزنة الجرد والأصول</b><small>قفل البصمة — 3 أشخاص فقط</small></button>
     <button class="act" onclick="view(maintAdmin)">${hexIc('maint')}<b>الصيانة والبلاغات</b><small>أوامر العمل وحالة الإنجاز</small></button>
     <button class="act" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشاغر الجاهز + واتساب</small></button>
+    <button class="act" style="grid-column:span 2;min-height:90px" onclick="view(marketingTeam)">${hexIc('users')}<b>فريق التسويق</b><small>الموظفون، الدوام، مواقع العمل</small></button>
   </div>
   </div>`;
   renderHeaderSync();
@@ -544,7 +546,7 @@ window.openVault = () => {
   const dev = A ? A.deviceId() : 'browser';
   if (ME.deviceId && ME.deviceId !== dev) return modal(`<h2 class="bad">⛔ جهاز غير معتمد</h2><p>حسابك مربوط بجهاز آخر. يمكن للمدير إعادة ربط الجهاز من الإعدادات.</p>`);
   const step2 = () => {
-    const m = modal(`<h2>${ic('vault')} التحقق الثنائي (2FA)</h2><label>رمز الخزنة</label><input id="vp" type="password" inputmode="numeric"><button class="btn" id="vgo">فتح الخزنة</button>`);
+    const m = modal(`<h2>${ic('vault')} التحقق الثنائي (2FA)</h2><label>رمز الخزنة</label><input id="vp" type="password"><button class="btn" id="vgo">فتح الخزنة</button>`);
     m.querySelector('#vgo').onclick = async () => {
       const vp = m.querySelector('#vp').value;
       if (CLOUD) {
@@ -587,6 +589,8 @@ function vault(tab = 'assets') {
   } else if (tab === 'damage') {
     const L = S.inspections.filter(i => i.total > 0);
     body = `<table><tr><th>الوحدة</th><th>التاريخ</th><th>الخصم</th><th></th></tr>${L.map(i => `<tr><td>${esc(unitLabel(unit(i.unitId)))}</td><td>${fmtD(i.at)}</td><td>${money(i.total)}</td><td><button class="btn sm sec" onclick="view(reportView,'${i.id}')">عرض</button></td></tr>`).join('')}</table>${L.length ? '' : '<p class="muted">لا يوجد سجل تلفيات</p>'}`;
+  } else if (tab === 'att') {
+    body = attendanceReport();
   } else if (tab === 'compare') {
     body = `<label>اختر الوحدة</label><select onchange="compareUnit(this.value)"><option value="">—</option>${S.units.filter(u => S.inspections.some(i => i.unitId === u.id)).map(u => `<option value="${u.id}">${esc(unitLabel(u))}</option>`).join('')}</select><div id="cmp"></div>`;
   } else {
@@ -595,7 +599,7 @@ function vault(tab = 'assets') {
     <button class="btn sec" onclick="view(fullReport)">${ic('pdf')} تقرير PDF شامل</button>
     <button class="btn sec" onclick="view(pendingList)">${ic('check')} اعتماد المطابقات (${S.inspections.filter(i => i.status === 'pending').length})</button>`;
   }
-  $('#app').innerHTML = hdr('خزنة الجرد والأصول') + `<div class="wrap"><div class="tabs">${T('assets', 'الأصول')}${T('damage', 'التلفيات')}${T('compare', 'قبل/بعد')}${T('export', 'التقارير')}</div>${body}</div>`;
+  $('#app').innerHTML = hdr('خزنة الجرد والأصول') + `<div class="wrap"><div class="tabs">${T('assets', 'الأصول')}${T('damage', 'التلفيات')}${T('compare', 'قبل/بعد')}${T('att', 'الحضور')}${T('export', 'التقارير')}</div>${body}</div>`;
 }
 window.vaultTab = t => { stack[stack.length - 1] = [vault, [t]]; vault(t); };
 window.compareUnit = async id => {
@@ -738,7 +742,7 @@ function settings(tab = 'b') {
     `<button class="btn" onclick="editB()">+ إضافة عمارة</button>`;
   if (tab === 'u') body = `<div class="units">${S.units.map(u => `<button class="u st-${u.status}" onclick="editU('${u.id}')">${esc(u.no)}<small>${esc(bld(u.bId).name.slice(0, 12))}</small></button>`).join('')}</div>`;
   if (tab === 'c') body = `<button class="btn" onclick="editC()">+ إدخال عقد جديد</button>` + S.contracts.map(c => `<div class="card" onclick="editC('${c.id}')"><b>عقد ${esc(c.no)} — ${esc(c.tenant)}</b><div class="muted">${esc(unitLabel(unit(c.unitId)))} · ينتهي ${fmtD(c.end)} · ${c.signed ? 'موقّع ✅' : 'غير موقّع'}</div></div>`).join('');
-  if (tab === 's') body = `<p class="muted">صلاحية الخزنة: ${S.users.filter(u => u.vault).length}/3</p>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
+  if (tab === 's') body = `<div class="row" style="margin-bottom:8px"><span class="muted sp">صلاحية الخزنة: ${S.users.filter(u => u.vault).length} من ${S.vaultLimit || 3}</span><button class="btn sm sec" onclick="setVaultLimit()">تغيير الحد</button></div>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
   if (tab === 'p') body = `<div class="card"><table>${S.custody.map((n, i) => `<tr><td>${esc(n)}</td><td style="width:110px"><input type="number" value="${S.prices[n] || 0}" onchange="S.prices['${n.replace(/'/g, '')}']=+this.value;save()"></td></tr>`).join('')}</table></div>
     <div class="row"><input id="newc" placeholder="بند عهدة جديد"><button class="btn sm" onclick="addCustody()">إضافة</button></div>`;
   $('#app').innerHTML = hdr('الإعدادات') + `<div class="wrap"><div class="tabs" style="flex-wrap:wrap">${T('b', 'العمائر')}${T('u', 'الوحدات')}${T('c', 'العقود')}${ME.keyMaster ? T('s', 'المستخدمون') : ''}${T('p', 'الأسعار')}</div>${body}</div>`;
@@ -750,7 +754,7 @@ window.addCustody = async () => { const n = $('#newc').value.trim(); if (!n) ret
 window.setLoc = async id => { const f = await getFix(); if (!f) return toast('تعذر تحديد الموقع'); const b = bld(id); b.lat = f.lat; b.lng = f.lng; await save(); toast('تم تحديث موقع ' + b.name); settings('b'); };
 function form(title, fields, onSave, extra = '') {
   const m = modal(`<h2>${title}</h2>${fields.map(f => `<label>${f.l}</label>${f.opts ? `<select id="f_${f.k}">${f.opts.map(o => `<option value="${esc(o[0])}" ${String(o[0]) === String(f.v) ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>` : `<input id="f_${f.k}" type="${f.t || 'text'}" value="${esc(f.v ?? '')}">`}`).join('')}<button class="btn" id="fsave">حفظ</button>${extra}`);
-  m.querySelector('#fsave').onclick = async () => { const o = {}; fields.forEach(f => { const v = m.querySelector('#f_' + f.k).value; o[f.k] = f.t === 'number' ? +v : v; }); if (await onSave(o) !== false) { m.remove(); await save(); settings(stack[stack.length - 1][1][0] || 'b'); } };
+  m.querySelector('#fsave').onclick = async () => { const o = {}; fields.forEach(f => { const v = m.querySelector('#f_' + f.k).value; o[f.k] = f.t === 'number' ? +v : v; }); if (await onSave(o) !== false) { m.remove(); await save(); const top = stack[stack.length - 1]; if (top) top[0](...top[1]); } };
   return m;
 }
 window.editB = id => { const b = id ? bld(id) : {}; form(id ? 'تعديل عمارة' : 'عمارة جديدة', [{ k: 'name', l: 'اسم العمارة', v: b.name }, { k: 'district', l: 'الحي', v: b.district }, { k: 'lat', l: 'خط العرض', v: b.lat, t: 'number' }, { k: 'lng', l: 'خط الطول', v: b.lng, t: 'number' }, { k: 'radius', l: 'النطاق المسموح (متر)', v: b.radius || 150, t: 'number' }],
@@ -765,7 +769,7 @@ window.editUser = id => { if (!ME.keyMaster) return toast('إدارة المست
   const m = form(id ? 'تعديل مستخدم' : 'مستخدم جديد', [{ k: 'name', l: 'الاسم', v: u.name }, { k: 'title', l: 'المسمى الوظيفي (اختياري)', v: u.title || '' }, { k: 'user', l: 'اسم الدخول', v: u.user }, { k: 'pin', l: 'الرمز السري', v: u.pin }, { k: 'role', l: 'الدور', v: u.role || 'inspector', opts: Object.entries(ROLES) }, { k: 'vault', l: 'صلاحية الخزنة', v: u.vault ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'vaultPin', l: 'رمز الخزنة (2FA)', v: u.vaultPin }],
   o => { o.vault = !!o.vault; if (!o.user || !o.pin) { toast('أكمل البيانات'); return false; }
     if (S.users.some(x => x.user === o.user && x.id !== id)) { toast('اسم الدخول مستخدم'); return false; }
-    if (o.vault && !u.vault && S.users.filter(x => x.vault).length >= 3) { toast('الحد الأقصى للخزنة 3 أشخاص'); return false; }
+    if (o.vault && !u.vault && S.users.filter(x => x.vault).length >= (S.vaultLimit || 3)) { toast(`الحد الأقصى للخزنة ${S.vaultLimit || 3} — يمكن للمهندس رفعه من المستخدمين`); return false; }
     if (o.vault && !o.vaultPin) { toast('حدد رمز الخزنة'); return false; }
     if (id) Object.assign(u, o); else S.users.push({ id: uid(), deviceId: null, ...o });
     if (ME.id === id) ME = u; },
@@ -780,7 +784,7 @@ function editUserCloud(id, u) {
     if (!id && !o.pin) { toast('حدد الرمز السري'); return false; }
     if (o.pin && o.pin.length < 6) { toast('الرمز السري 6 خانات على الأقل'); return false; }
     if (S.users.some(x => String(x.user).toLowerCase() === o.user && x.id !== id)) { toast('اسم الدخول مستخدم'); return false; }
-    if (o.vault && !u.vault && S.users.filter(x => x.vault).length >= 3) { toast('الحد الأقصى للخزنة 3 أشخاص'); return false; }
+    if (o.vault && !u.vault && S.users.filter(x => x.vault).length >= (S.vaultLimit || 3)) { toast(`الحد الأقصى للخزنة ${S.vaultLimit || 3} — يمكن للمهندس رفعه من المستخدمين`); return false; }
     if (o.vault && !u.vault && !o.vaultPin) { toast('حدد رمز الخزنة'); return false; }
     const pin = o.pin, vp = o.vaultPin; delete o.pin; delete o.vaultPin;
     const rec = id ? Object.assign(u, o) : Object.assign({ id: 'u_' + uid(), deviceId: null, mustChange: false }, o);
@@ -847,6 +851,174 @@ window.wipeAll = () => {
   });
 };
 
+/* ================= فريق التسويق والحضور ================= */
+const todayStr = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const hhmm = t => { if (!t) return '—'; const d = new Date(t), p = n => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}`; };
+const mins = s => { const m = String(s || '').match(/^(\d{1,2}):(\d{2})/); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+const marketers = () => S.users.filter(u => u.role === 'marketing');
+const prof = id => (S.marketers || []).find(x => x.id === id) || {};
+function freshFix() {
+  // قراءة GPS حديثة: أول قراءة تصل بعد الطلب (من التتبع المستمر أو من طلب مباشر)
+  return new Promise(res => {
+    if (!navigator.geolocation) return res(null);
+    const start = Date.now(); let done = false;
+    const fin = v => { if (done) return; done = true; clearInterval(iv); clearTimeout(to); res(v); };
+    const iv = setInterval(() => { if (GPS && GPS.t >= start) fin(GPS); }, 250);
+    const to = setTimeout(() => fin(GPS && Date.now() - GPS.t < 15000 ? GPS : null), 25000);
+    navigator.geolocation.getCurrentPosition(p => { GPS = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; fin(GPS); },
+      () => {}, { enableHighAccuracy: true, timeout: 24000, maximumAge: 0 });
+  });
+}
+function bio(title) {
+  return new Promise(res => {
+    if (!A || !A.biometricAvailable()) return res(false);
+    window.onBiometricResult = (ok, msg) => { if (!ok && msg) toast(msg); res(!!ok); };
+    A.authenticate(title);
+  });
+}
+window.setVaultLimit = () => {
+  if (!ME.keyMaster) return toast('للمهندس عبدالرؤوف فقط');
+  form('حد صلاحية الخزنة', [{ k: 'n', l: 'عدد الأشخاص المسموح لهم بالخزنة', v: S.vaultLimit || 3, t: 'number' }],
+    o => { if (!(o.n >= 1 && o.n <= 50)) { toast('أدخل رقماً من 1 إلى 50'); return false; } S.vaultLimit = Math.round(o.n); toast('تم تعديل الحد'); });
+};
+
+// --- قائمة الفريق (للإدارة) ---
+function marketingTeam() {
+  const L = marketers();
+  $('#app').innerHTML = hdr('فريق التسويق') + `<div class="wrap">
+  ${ME.keyMaster ? `<button class="btn" style="margin:0 0 12px" onclick="marketerForm()">+ إضافة موظف تسويق</button>` : `<p class="muted">إضافة الموظفين وتعديل بياناتهم للمهندس عبدالرؤوف فقط.</p>`}
+  ${L.map(u => { const p = prof(u.id); return `<div class="card" ${ME.keyMaster ? `onclick="marketerForm('${u.id}')"` : ''}>
+    <b>${esc(u.name)}</b><div class="muted">${esc(u.user)}${p.phone ? ' · ' + esc(p.phone) : ''}</div>
+    <div class="muted">الدوام: ${esc(p.shiftStart || '—')} إلى ${esc(p.shiftEnd || '—')} · ${p.lat != null ? `موقع العمل: ${esc(p.place || 'محدد')} (نطاق 10م)` : '<span class="bad">لم يُحدَّد موقع العمل</span>'}</div></div>`; }).join('') || '<p class="muted center">لا يوجد موظفون بعد</p>'}
+  <p class="muted">سجلات الحضور والانصراف لا يعدّلها أحد، ويطّلع عليها أصحاب صلاحية الخزنة فقط (الخزنة ← الحضور).</p></div>`;
+}
+window.marketingTeam = marketingTeam;
+window.marketerForm = id => {
+  if (!ME.keyMaster) return toast('للمهندس عبدالرؤوف فقط');
+  if (CLOUD && !navigator.onLine) return toast('يحتاج اتصالاً بالإنترنت');
+  const u = id ? user(id) : {}, p = id ? prof(id) : { shiftStart: '08:00', shiftEnd: '12:00' };
+  form(id ? 'بيانات موظف التسويق' : 'موظف تسويق جديد', [
+    { k: 'name', l: 'الاسم', v: u.name }, { k: 'user', l: 'اسم الدخول (أحرف إنجليزية)', v: u.user },
+    { k: 'pin', l: id ? 'رمز سري جديد (اتركه فارغاً لإبقاء الحالي)' : 'الرمز السري (6 خانات على الأقل)', v: '' },
+    { k: 'phone', l: 'الجوال', v: p.phone }, { k: 'idNo', l: 'رقم الهوية (اختياري)', v: p.idNo }, { k: 'notes', l: 'ملاحظات', v: p.notes },
+    { k: 'shiftStart', l: 'بداية الدوام', v: p.shiftStart || '08:00', t: 'time' }, { k: 'shiftEnd', l: 'نهاية الدوام', v: p.shiftEnd || '12:00', t: 'time' },
+    { k: 'place', l: 'اسم موقع العمل', v: p.place }, { k: 'lat', l: 'خط العرض (أو استخدم زر موقعي الحالي)', v: p.lat }, { k: 'lng', l: 'خط الطول', v: p.lng }],
+  async o => {
+    o.user = String(o.user || '').trim().toLowerCase();
+    if (!o.name || !/^[a-z0-9._-]{3,}$/.test(o.user)) { toast('أكمل الاسم واسم الدخول (3 أحرف إنجليزية على الأقل)'); return false; }
+    if (!id && !o.pin) { toast('حدد الرمز السري'); return false; }
+    if (o.pin && o.pin.length < 6) { toast('الرمز السري 6 خانات على الأقل'); return false; }
+    if (S.users.some(x => String(x.user).toLowerCase() === o.user && x.id !== id)) { toast('اسم الدخول مستخدم'); return false; }
+    const rec = id ? Object.assign(u, { name: o.name, user: o.user }) : { id: 'u_' + uid(), name: o.name, user: o.user, role: 'marketing', vault: false, deviceId: null, mustChange: false };
+    if (CLOUD) {
+      toast('جاري الحفظ…');
+      const r1 = await api('push', { records: [{ type: 'users', id: rec.id, data: cleanRec('users', rec) }] });
+      if (!r1 || !r1.ok || (r1.rejected || []).length) { toast((r1 && r1.error) || 'تعذّر حفظ الموظف'); return false; }
+      if (o.pin) { const r2 = await api('setCreds', { userId: rec.id, pin: o.pin }); if (!r2 || !r2.ok) { toast((r2 && r2.error) || 'تعذّر حفظ الرمز'); return false; } }
+      SNAP['users|' + rec.id] = JSON.stringify(cleanRec('users', rec));
+    } else if (o.pin) rec.pin = o.pin;
+    if (!id) S.users.push(rec);
+    if (!S.marketers) S.marketers = [];
+    const pr = { id: rec.id, phone: o.phone, idNo: o.idNo, notes: o.notes, shiftStart: o.shiftStart, shiftEnd: o.shiftEnd, place: o.place,
+      lat: String(o.lat).trim() !== '' && !isNaN(parseFloat(o.lat)) ? parseFloat(o.lat) : null, lng: String(o.lng).trim() !== '' && !isNaN(parseFloat(o.lng)) ? parseFloat(o.lng) : null, placeAcc: prof(rec.id).placeAcc };
+    const i = S.marketers.findIndex(x => x.id === rec.id); if (i >= 0) S.marketers[i] = pr; else S.marketers.push(pr);
+    toast('تم الحفظ ✅');
+  }, id ? `<button class="btn sec" onclick="setWorkHere('${id}')">📍 تعيين موقع العمل من موقعي الحالي</button>${u.deviceId ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز</button>` : ''}` : '');
+};
+window.setWorkHere = async id => {
+  toast('جاري تحديد موقعك بدقة…');
+  const f = await freshFix(); if (!f) return toast('تعذّر تحديد الموقع — فعّل GPS');
+  if (f.acc > 20) toast(`تنبيه: دقة GPS الحالية ±${Math.round(f.acc)} م — يُفضّل الوقوف في مكان مكشوف وإعادة المحاولة`);
+  if (!S.marketers) S.marketers = [];
+  let p = S.marketers.find(x => x.id === id); if (!p) { p = { id, shiftStart: '08:00', shiftEnd: '12:00' }; S.marketers.push(p); }
+  p.lat = f.lat; p.lng = f.lng; p.placeAcc = Math.round(f.acc);
+  await save(); document.querySelectorAll('.modal').forEach(x => x.remove());
+  toast(`تم تعيين موقع العمل ✅ (±${Math.round(f.acc)} م)`); view(marketingTeam);
+};
+
+// --- شاشة موظف التسويق ---
+function myToday() { const d = todayStr(); return (S.attendance || []).find(a => a.userId === ME.id && a.date === d); }
+async function marketingHome() {
+  const p = prof(ME.id), t = myToday();
+  const st = !t ? '<span class="bad">لم يُسجَّل الحضور اليوم</span>' : !t.outAt ? `<span class="ok">حاضر منذ ${hhmm(t.inAt)}</span>` : `<span class="ok">حضور ${hhmm(t.inAt)} · انصراف ${hhmm(t.outAt)}</span>`;
+  $('#app').innerHTML = hdr('شركة منصور الرصيص', false) + `<div class="wrap">
+  <div class="card"><h3 style="margin-top:0">${ic('pending')} دوام اليوم — ${todayStr()}</h3>
+    <div>الدوام: <b>${esc(p.shiftStart || '—')}</b> إلى <b>${esc(p.shiftEnd || '—')}</b></div>
+    <div class="muted">موقع العمل: ${p.lat != null ? esc(p.place || 'محدد') + ' — يجب أن تكون ضمن 10 أمتار' : 'لم يُحدَّد بعد — تواصل مع الإدارة'}</div>
+    <div style="margin-top:8px">${st}</div></div>
+  ${!t ? `<button class="btn" style="padding:18px;font-size:17px" onclick="checkIn()">${ic('vault')} تسجيل الحضور (بصمة + صورة)</button>`
+       : !t.outAt ? `<button class="btn grn" style="padding:18px;font-size:17px" onclick="checkOut()">${ic('logout')} تسجيل الانصراف (بصمة)</button>` : `<div class="card center ok">✅ اكتمل دوام اليوم</div>`}
+  <div class="grid"><button class="act" style="grid-column:span 2;min-height:90px" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشقق الجاهزة + مشاركة واتساب</small></button></div>
+  <p class="muted center">سجلات الحضور تُحفظ بتوقيت الخادم، ولا يمكن تعديلها.</p></div>`;
+}
+window.marketingHome = marketingHome;
+async function attendanceGuard() {
+  if (!CLOUD) { toast('الحضور يحتاج الخادم السحابي'); return null; }
+  if (!navigator.onLine) { toast('الحضور والانصراف يحتاجان اتصالاً بالإنترنت'); return null; }
+  if (!A) { toast('الحضور متاح من تطبيق الأندرويد فقط (البصمة)'); return null; }
+  if (!A.biometricAvailable()) { toast('سجّل بصمة في إعدادات الجوال أولاً'); return null; }
+  const dev = A.deviceId();
+  if (ME.deviceId && ME.deviceId !== dev) { modal(`<h2 class="bad">⛔ جهاز غير معتمد</h2><p>حسابك مربوط بجهاز آخر. تواصل مع المهندس عبدالرؤوف.</p>`); return null; }
+  return dev;
+}
+window.checkIn = async () => {
+  const p = prof(ME.id);
+  if (p.lat == null) return toast('لم يُحدَّد موقع عملك بعد — تواصل مع الإدارة');
+  if (myToday()) return toast('سُجّل حضورك اليوم مسبقاً');
+  const dev = await attendanceGuard(); if (!dev) return;
+  if (!(await bio('بصمة الحضور'))) return toast('لم يتم التحقق بالبصمة');
+  toast('جاري تحديد موقعك بدقة…');
+  const f = await freshFix(); if (!f) return toast('تعذّر تحديد الموقع — فعّل GPS');
+  const d = dist(f, { lat: +p.lat, lng: +p.lng });
+  if (d > 10) return modal(`<h2 class="bad">⛔ خارج موقع العمل</h2><p>المسافة عن موقع العمل: <b>${Math.round(d)} م</b> — المسموح 10 م فقط.<br>دقة GPS الحالية: ±${Math.round(f.acc)} م</p>`);
+  const ph = await liveCamera('صورة الحضور — وجّه الكاميرا لوجهك', [`حضور: ${ME.name}`, p.place || ''], 'user');
+  if (!ph) return;
+  toast('جاري تسجيل الحضور…');
+  const pid = await storePhoto(ph);
+  const up = await api('upPhoto', { id: pid, data: ph.data });
+  if (!up || !up.ok) return toast('تعذّر رفع الصورة — حاول مرة أخرى');
+  pendingPhotos = pendingPhotos.filter(x => x !== pid); await kvSet('pendingPhotos', pendingPhotos);
+  const rec = { id: 'att_' + ME.id + '_' + todayStr(), type: 'attendance' };
+  const r = await api('push', { records: [{ type: 'attendance', id: rec.id, data: { userId: ME.id, date: todayStr(), inGps: { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) }, inPhoto: pid } }] });
+  if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || (r && r.error) || 'تعذّر تسجيل الحضور');
+  if (!ME.deviceId) { const b = await api('bindDevice', { deviceId: dev }); if (b && b.ok) { Object.assign(ME, b.user); SNAP['users|' + ME.id] = JSON.stringify(cleanRec('users', ME)); } }
+  await sync(true); toast('تم تسجيل الحضور ✅'); marketingHome();
+};
+window.checkOut = async () => {
+  const t = myToday(); if (!t) return toast('لم يُسجَّل حضورك اليوم');
+  const dev = await attendanceGuard(); if (!dev) return;
+  if (!(await bio('بصمة الانصراف'))) return toast('لم يتم التحقق بالبصمة');
+  const f = await freshFix(); if (!f) return toast('تعذّر تحديد الموقع — فعّل GPS');
+  toast('جاري تسجيل الانصراف…');
+  const r = await api('push', { records: [{ type: 'attendance', id: t.id, data: { userId: ME.id, date: t.date, outGps: { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) } } }] });
+  if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || (r && r.error) || 'تعذّر تسجيل الانصراف');
+  await sync(true); toast('تم تسجيل الانصراف ✅'); marketingHome();
+};
+
+// --- تقرير الحضور (داخل الخزنة فقط) ---
+let attDate = null;
+function attendanceReport() {
+  const d = attDate || todayStr(), recs = (S.attendance || []).filter(a => a.date === d);
+  const rows = marketers().map(u => {
+    const a = recs.find(x => x.userId === u.id), p = prof(u.id);
+    if (!a) return `<tr><td>${esc(u.name)}</td><td colspan="4" class="bad">غائب / لم يسجّل</td></tr>`;
+    const st = mins(a.shiftStart || p.shiftStart), en = mins(a.shiftEnd || p.shiftEnd), iD = new Date(a.inAt), inM = iD.getHours() * 60 + iD.getMinutes();
+    const late = st != null && inM > st ? inM - st : 0;
+    let early = 0; if (a.outAt && en != null) { const o = new Date(a.outAt), oM = o.getHours() * 60 + o.getMinutes(); if (oM < en) early = en - oM; }
+    return `<tr><td>${esc(u.name)}</td><td>${hhmm(a.inAt)}${late ? `<br><small class="bad">تأخير ${late} د</small>` : ''}</td><td>${a.outAt ? hhmm(a.outAt) : '<span class="muted">—</span>'}${early ? `<br><small class="bad">مبكر ${early} د</small>` : ''}</td><td>${a.inDist != null ? a.inDist + ' م' : ''}</td><td><button class="btn sm sec" onclick="showPhoto('${a.inPhoto}')">صورة</button></td></tr>`;
+  }).join('');
+  return `<label>التاريخ</label><input type="date" value="${d}" onchange="attDate=this.value;vaultTab('att')">
+  <div class="card"><table><tr><th>الموظف</th><th>الحضور</th><th>الانصراف</th><th>المسافة</th><th></th></tr>${rows || '<tr><td colspan="5" class="muted">لا يوجد موظفو تسويق</td></tr>'}</table></div>
+  <p class="muted">التوقيت من الخادم ولا يمكن تعديل السجلات أو حذفها.</p>
+  <button class="btn" onclick="exportAttendance()">${ic('excel')} تصدير سجل الحضور Excel</button>`;
+}
+window.exportAttendance = () => {
+  const rows = [['التاريخ', 'الموظف', 'بداية الدوام', 'نهاية الدوام', 'الحضور', 'الانصراف', 'المسافة عند الحضور (م)', 'دقة GPS (م)']];
+  (S.attendance || []).slice().sort((a, b) => (a.date < b.date ? -1 : 1)).forEach(a => rows.push([a.date, user(a.userId).name, a.shiftStart, a.shiftEnd, fmtDT(a.inAt), a.outAt ? fmtDT(a.outAt) : '', a.inDist, a.inGps && a.inGps.acc]));
+  const name = `حضور-التسويق-${todayStr()}.csv`, b64 = csvB64(rows);
+  if (A) A.saveFile(name, b64, 'text/csv'); else { const x = document.createElement('a'); x.href = 'data:text/csv;base64,' + b64; x.download = name; x.click(); }
+};
+
 /* ================= التشغيل ================= */
 (async () => {
   await idb();
@@ -862,7 +1034,7 @@ window.wipeAll = () => {
       (keys || []).forEach(k => { if (!pendingPhotos.includes(k)) pendingPhotos.push(k); });
       await kvSet('pendingPhotos', pendingPhotos);
     } else SNAP = snap;
-    ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users'].forEach(k => { if (!S[k]) S[k] = []; });
+    ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'attendance'].forEach(k => { if (!S[k]) S[k] = []; });
     await kvSet('state', S);
     setInterval(() => { if (SESSION) sync(); }, 60000);
   } else if (!S) { S = seed(); await kvSet('state', S); }
