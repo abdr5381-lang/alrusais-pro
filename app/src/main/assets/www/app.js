@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '1.5 — الكاميرا تفتح فوراً';
+const APP_VERSION = '1.6 — إصلاح الموقع + مهلة 30 دقيقة';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -967,8 +967,12 @@ function shiftsOf(p) {
   return L.filter(x => x.start && x.end);
 }
 const shiftTxt = p => shiftsOf(p).map(x => `${x.start}–${x.end}`).join(' و ') || '—';
-function freshFix() {
-  // قراءة GPS حديثة: أول قراءة تصل بعد الطلب (من التتبع المستمر أو من طلب مباشر)
+let nativeFixWait = null;
+window.onNativeFix = (lat, lng, acc, err) => {
+  const w = nativeFixWait; nativeFixWait = null; if (!w) return;
+  if (lat != null) { GPS = { lat, lng, acc, t: Date.now() }; w({ fix: GPS }); } else w({ err });
+};
+function browserFix() {
   return new Promise(res => {
     if (!navigator.geolocation) return res(null);
     const start = Date.now(); let done = false;
@@ -978,6 +982,29 @@ function freshFix() {
     navigator.geolocation.getCurrentPosition(p => { GPS = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; fin(GPS); },
       () => {}, { enableHighAccuracy: true, timeout: 24000, maximumAge: 0 });
   });
+}
+async function freshFix() {
+  // قراءة موقع حديثة — من نظام أندرويد مباشرة (أدق)، وإلا من المتصفح
+  if (A && A.getLocation) {
+    const r = await new Promise(res => {
+      nativeFixWait = res;
+      setTimeout(() => { if (nativeFixWait === res) { nativeFixWait = null; res({ err: 'timeout' }); } }, 30000);
+      A.getLocation();
+    });
+    if (r.fix) return r.fix;
+    if (r.err === 'off') {
+      modal(`<h2 class="bad">📍 خدمة الموقع مغلقة</h2><p>فعّل «الموقع» في الجوال ثم أعد المحاولة.</p><button class="btn" onclick="Android.openLocationSettings();this.closest('.modal').remove()">فتح إعدادات الموقع</button>`);
+      return null;
+    }
+    if (r.err === 'perm') {
+      modal(`<h2 class="bad">📍 صلاحية الموقع غير مفعّلة</h2><p>اسمح للتطبيق بالوصول إلى الموقع: الأذونات ← الموقع ← السماح أثناء الاستخدام + «موقع دقيق».</p><button class="btn" onclick="Android.openSettings();this.closest('.modal').remove()">فتح الإعدادات</button>`);
+      return null;
+    }
+    const b = await browserFix(); if (b) return b;
+    toast('تعذّر تحديد الموقع — اخرج لمكان مكشوف أو قرب النافذة وأعد المحاولة');
+    return null;
+  }
+  return browserFix();
 }
 function bio(title) {
   return new Promise(res => {
@@ -1040,7 +1067,7 @@ window.marketerForm = id => {
 };
 window.setWorkHere = async id => {
   toast('جاري تحديد موقعك بدقة…');
-  const f = await freshFix(); if (!f) return toast('تعذّر تحديد الموقع — فعّل GPS');
+  const f = await freshFix(); if (!f) return;
   if (f.acc > 20) toast(`تنبيه: دقة GPS الحالية ±${Math.round(f.acc)} م — يُفضّل الوقوف في مكان مكشوف وإعادة المحاولة`);
   if (!S.marketers) S.marketers = [];
   let p = S.marketers.find(x => x.id === id); if (!p) { p = Object.assign({ id }, DEF_SHIFTS); S.marketers.push(p); }
@@ -1057,14 +1084,14 @@ async function marketingHome() {
   const p = prof(ME.id), L = shiftsOf(p);
   const card = sh => {
     const t = myShift(sh.n), st = mins(sh.start), en = mins(sh.end), nm = nowMin();
-    const open = nm >= st - 60 && nm <= en;
+    const open = nm >= st - 30 && nm <= en;
     let status, btn = '';
     if (!t) {
-      status = nm > en ? '<span class="bad">لم يُسجَّل حضور هذه الفترة</span>' : nm < st - 60 ? `<span class="muted">يبدأ التسجيل الساعة ${String(Math.floor((st - 60) / 60)).padStart(2, '0')}:${String((st - 60) % 60).padStart(2, '0')}</span>` : '<span class="bad">لم يُسجَّل الحضور</span>';
+      status = nm > en ? '<span class="bad">لم يُسجَّل حضور هذه الفترة</span>' : nm < st - 30 ? `<span class="muted">يبدأ التسجيل الساعة ${String(Math.floor((st - 30) / 60)).padStart(2, '0')}:${String((st - 30) % 60).padStart(2, '0')}</span>` : '<span class="bad">لم يُسجَّل الحضور</span>';
       if (open) btn = `<button class="btn" style="padding:16px;font-size:16px" onclick="checkIn(${sh.n})">${ic('vault')} تسجيل الحضور (بصمة + صورة)</button>`;
     } else if (!t.outAt) {
       status = `<span class="ok">حاضر منذ ${hhmm(t.inAt)}</span>`;
-      btn = `<button class="btn grn" style="padding:16px;font-size:16px" onclick="checkOut(${sh.n})">${ic('logout')} تسجيل الانصراف (بصمة)</button>`;
+      if (nm > en + 30) status += ' <span class="bad">— انتهت مهلة الانصراف</span>'; else btn = `<button class="btn grn" style="padding:16px;font-size:16px" onclick="checkOut(${sh.n})">${ic('logout')} تسجيل الانصراف (بصمة)</button>`;
     } else status = `<span class="ok">✅ حضور ${hhmm(t.inAt)} · انصراف ${hhmm(t.outAt)}</span>`;
     return `<div class="card"><h3 style="margin-top:0">${sh.n === 1 ? 'الفترة الأولى' : 'الفترة الثانية'}: ${esc(sh.start)} – ${esc(sh.end)}</h3><div>${status}</div>${btn}</div>`;
   };
@@ -1072,7 +1099,7 @@ async function marketingHome() {
   <div class="card"><b>${ic('pending')} دوام اليوم — ${todayStr()}</b>
     <div class="muted">موقع العمل: ${p.lat != null ? esc(p.place || 'محدد') + ' — يجب أن تكون ضمن 10 أمتار' : 'لم يُحدَّد بعد — تواصل مع الإدارة'}</div></div>
   ${L.map(card).join('') || '<div class="card bad">لم يُحدَّد دوامك بعد — تواصل مع الإدارة</div>'}
-  <p class="muted center">التسجيل متاح من قبل بداية الفترة بساعة حتى نهايتها، ويُحفظ بتوقيت الخادم ولا يمكن تعديله.</p></div>`;
+  <p class="muted center">الحضور متاح قبل بداية الفترة بـ 30 دقيقة، والانصراف متاح حتى 30 دقيقة بعد نهايتها. يُحفظ بتوقيت الخادم ولا يمكن تعديله.</p></div>`;
 }
 window.marketingHome = marketingHome;
 async function attendanceGuard() {
@@ -1094,7 +1121,7 @@ window.checkIn = async (n = 1) => {
   const ph = await liveCamera('صورة الحضور — وجّه الكاميرا لوجهك', [`حضور: ${ME.name}`, p.place || ''], 'user');
   if (!ph) return;
   toast('جاري التحقق من موقعك…');
-  const f = await fP; if (!f) return toast('تعذّر تحديد الموقع — فعّل GPS');
+  const f = await fP; if (!f) return;
   const d = dist(f, { lat: +p.lat, lng: +p.lng });
   if (d > 10) return modal(`<h2 class="bad">⛔ خارج موقع العمل</h2><p>المسافة عن موقع العمل: <b>${Math.round(d)} م</b> — المسموح 10 م فقط.<br>دقة GPS الحالية: ±${Math.round(f.acc)} م</p>`);
   toast('جاري تسجيل الحضور…');
@@ -1111,7 +1138,8 @@ window.checkOut = async (n = 1) => {
   const t = myShift(n); if (!t) return toast('لم يُسجَّل حضورك لهذه الفترة');
   const dev = await attendanceGuard(); if (!dev) return;
   if (!(await bio('بصمة الانصراف'))) return toast('لم يتم التحقق بالبصمة');
-  const f = await freshFix(); if (!f) return toast('تعذّر تحديد الموقع — فعّل GPS');
+  toast('جاري تحديد موقعك…');
+  const f = await freshFix(); if (!f) return;
   toast('جاري تسجيل الانصراف…');
   const r = await api('push', { records: [{ type: 'attendance', id: t.id, data: { userId: ME.id, date: t.date, shift: n, outGps: { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) } } }] });
   if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || (r && r.error) || 'تعذّر تسجيل الانصراف');

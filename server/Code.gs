@@ -314,7 +314,7 @@ function shiftOf_(prof, n) {
   return { start: prof.s1Start || prof.shiftStart || '', end: prof.s1End || prof.shiftEnd || '' };
 }
 function attendanceCheck_(x, s) {
-  if (s.kind !== 'staff' || s.me.role !== 'marketing') return { ok: false, error: 'تسجيل الحضور لموظفي التسويق فقط' };
+  if (s.kind !== 'staff' || s.me.role !== 'marketing') return { ok: false, error: 'تسجيل الحضور لموظفي الحضور والانصراف فقط' };
   if (x.deleted || !x.data || x.data.userId !== s.me.id) return { ok: false, error: 'غير مسموح' };
   var prof = findRecord_('marketers', s.me.id);
   if (!prof || prof.lat == null || prof.lng == null) return { ok: false, error: 'لم يُحدَّد موقع عملك بعد' };
@@ -325,7 +325,7 @@ function attendanceCheck_(x, s) {
   if (!cur) {
     if (!sh.start || !sh.end) return { ok: false, error: 'هذه الفترة غير محددة في دوامك' };
     var nowM = hm_(riyadh_('HH:mm')), st = hm_(sh.start), en = hm_(sh.end);
-    if (nowM < st - 60) return { ok: false, error: 'لم يبدأ وقت الحضور لهذه الفترة بعد (يبدأ قبل ' + sh.start + ' بساعة)' };
+    if (nowM < st - 30) return { ok: false, error: 'لم يبدأ وقت الحضور بعد (يبدأ قبل ' + sh.start + ' بـ 30 دقيقة)' };
     if (nowM > en) return { ok: false, error: 'انتهى وقت هذه الفترة (' + sh.end + ')' };
     if (!d.inGps || !d.inPhoto) return { ok: false, error: 'الحضور يحتاج الموقع والصورة' };
     var dist = distM_(d.inGps, { lat: Number(prof.lat), lng: Number(prof.lng) });
@@ -335,6 +335,9 @@ function attendanceCheck_(x, s) {
   }
   if (cur.outAt) return { ok: false, error: 'سُجّل الانصراف لهذه الفترة مسبقاً' };
   if (!d.outGps) return { ok: false, error: 'الانصراف يحتاج الموقع' };
+  var enO = hm_(cur.shiftEnd || sh.end);
+  if (enO != null && cur.date === today && hm_(riyadh_('HH:mm')) > enO + 30) return { ok: false, error: 'انتهت مهلة الانصراف (30 دقيقة بعد ' + (cur.shiftEnd || sh.end) + ')' };
+  if (cur.date !== today) return { ok: false, error: 'انتهت مهلة الانصراف' };
   cur.outAt = now; cur.outGps = d.outGps;
   cur.outDist = Math.round(distM_(d.outGps, { lat: Number(prof.lat), lng: Number(prof.lng) }) * 10) / 10;
   return { ok: true, data: cur };

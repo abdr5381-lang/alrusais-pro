@@ -8,7 +8,13 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import androidx.core.location.LocationManagerCompat;
 import android.os.Build;
 import android.os.Bundle;
 import android.print.PrintAttributes;
@@ -49,6 +55,10 @@ public class MainActivity extends AppCompatActivity {
 
     private static final int REQ_PERMS = 100;
     private static final int REQ_CAM = 101;
+    private static final int REQ_LOC = 102;
+    private boolean pendingNativeLoc = false;
+    private Location bestLoc = null;
+    private boolean locRunning = false;
     private static final String CHANNEL_ID = "alrusais_alerts";
     private static final String START_URL = "https://appassets.androidplatform.net/assets/www/index.html";
 
@@ -152,6 +162,65 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    // ===== تحديد الموقع من نظام أندرويد مباشرة (أدق وأضمن من موقع المتصفح) =====
+    private void sendFix(Location l, String err) {
+        final String js = l != null
+                ? "window.onNativeFix&&window.onNativeFix(" + l.getLatitude() + "," + l.getLongitude() + "," + (l.hasAccuracy() ? l.getAccuracy() : 999) + ",null)"
+                : "window.onNativeFix&&window.onNativeFix(null,null,null,'" + err + "')";
+        runOnUiThread(() -> webView.evaluateJavascript(js, null));
+    }
+
+    @SuppressLint("MissingPermission")
+    private void startNativeLocation() {
+        final LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) { sendFix(null, "none"); return; }
+        if (!LocationManagerCompat.isLocationEnabled(lm)) { sendFix(null, "off"); return; }
+        if (locRunning) return;
+        locRunning = true;
+        bestLoc = null;
+        final long t0 = System.currentTimeMillis();
+        final Handler h = new Handler(Looper.getMainLooper());
+        final LocationListener[] holder = new LocationListener[1];
+        final Runnable finish = new Runnable() {
+            @Override public void run() {
+                if (!locRunning) return;
+                locRunning = false;
+                try { lm.removeUpdates(holder[0]); } catch (Exception ignored) {}
+                h.removeCallbacksAndMessages(null);
+                if (bestLoc != null) sendFix(bestLoc, null);
+                else {
+                    Location last = null;
+                    for (String pr : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, "fused"}) {
+                        try {
+                            Location x = lm.getLastKnownLocation(pr);
+                            if (x != null && System.currentTimeMillis() - x.getTime() < 120000 && (last == null || x.getAccuracy() < last.getAccuracy())) last = x;
+                        } catch (Exception ignored) {}
+                    }
+                    if (last != null) sendFix(last, null); else sendFix(null, "timeout");
+                }
+            }
+        };
+        holder[0] = new LocationListener() {
+            @Override public void onLocationChanged(@NonNull Location l) {
+                if (bestLoc == null || l.getAccuracy() <= bestLoc.getAccuracy()) bestLoc = l;
+                long el = System.currentTimeMillis() - t0;
+                // نكتفي بدقة 10 م أو أقل، أو أفضل قراءة بعد 8 ثوانٍ
+                if (bestLoc.getAccuracy() <= 10 || (el > 8000 && bestLoc.getAccuracy() <= 30)) finish.run();
+            }
+            @Override public void onProviderEnabled(@NonNull String provider) {}
+            @Override public void onProviderDisabled(@NonNull String provider) {}
+            @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+        };
+        boolean any = false;
+        for (String pr : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
+            try {
+                if (lm.isProviderEnabled(pr)) { lm.requestLocationUpdates(pr, 500, 0, holder[0], Looper.getMainLooper()); any = true; }
+            } catch (Exception ignored) {}
+        }
+        if (!any) { locRunning = false; sendFix(null, "off"); return; }
+        h.postDelayed(finish, 25000);
+    }
+
     private void grantVideo(PermissionRequest request) {
         List<String> ok = new ArrayList<>();
         for (String r : request.getResources()) {
@@ -175,6 +244,11 @@ public class MainActivity extends AppCompatActivity {
                 // طلب أُلغي بسبب طلب آخر متزامن — نعيد طلب الكاميرا
                 ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, REQ_CAM);
             }
+        }
+        if (requestCode == REQ_LOC && pendingNativeLoc) {
+            pendingNativeLoc = false;
+            if (hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) || hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)) startNativeLocation();
+            else sendFix(null, "perm");
         }
         if (pendingGeoCallback != null) {
             pendingGeoCallback.invoke(pendingGeoOrigin, hasPerm(Manifest.permission.ACCESS_FINE_LOCATION), true);
@@ -326,6 +400,22 @@ public class MainActivity extends AppCompatActivity {
                 pm.print(jobName, adapter, new PrintAttributes.Builder()
                         .setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
             });
+        }
+
+        @JavascriptInterface
+        public void getLocation() {
+            runOnUiThread(() -> {
+                if (hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) || hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)) startNativeLocation();
+                else {
+                    pendingNativeLoc = true;
+                    ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOC);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openLocationSettings() {
+            try { startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); } catch (Exception ignored) {}
         }
 
         @JavascriptInterface
