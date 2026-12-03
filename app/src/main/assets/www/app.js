@@ -26,9 +26,102 @@ const tx = (store, mode, fn) => new Promise((res, rej) => { const t = db.transac
 const kvGet = k => tx('kv', 'readonly', s => s.get(k));
 const kvSet = (k, v) => tx('kv', 'readwrite', s => s.put(v, k));
 const photoSet = (id, data) => tx('photos', 'readwrite', s => s.put(data, id));
-const photoGet = id => tx('photos', 'readonly', s => s.get(id));
+const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
-async function save() { S.pending = (S.pending || 0) + 1; await kvSet('state', S); renderHeaderSync(); }
+
+/* ================= الخادم السحابي (Google Apps Script) ================= */
+const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
+const CLOUD = !!API;
+const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users'];
+let SESSION = null, SNAP = {}, syncing = false, syncTimer = null, pendingPhotos = [], lastSyncOk = 0;
+
+async function api(action, data = {}) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 60000);
+  try {
+    const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ action, token: SESSION && SESSION.token }, data)), signal: ctl.signal, redirect: 'follow' });
+    const j = await res.json();
+    if (j && j.error === 'auth' && SESSION) { SESSION = null; await kvSet('session', null); toast('انتهت الجلسة — سجّل الدخول من جديد'); logout(); }
+    return j;
+  } finally { clearTimeout(t); }
+}
+async function sha(txt) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
+  return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function cleanRec(t, r) { if (t === 'users') { const x = Object.assign({}, r); delete x.pin; delete x.vaultPin; return x; } return r; }
+function snapshotMap() {
+  const m = {};
+  COLS.forEach(t => (S[t] || []).forEach(r => { if (r && r.id) m[t + '|' + r.id] = JSON.stringify(cleanRec(t, r)); }));
+  m['config|main'] = JSON.stringify({ custody: S.custody, prices: S.prices });
+  return m;
+}
+function diffCount() {
+  if (!CLOUD || !SESSION) return 0;
+  const cur = snapshotMap(); let n = 0;
+  for (const k in cur) if (SNAP[k] !== cur[k]) n++;
+  for (const k in SNAP) if (!(k in cur)) n++;
+  return n + pendingPhotos.length;
+}
+function mergeRemote(recs, skip) {
+  for (const r of recs) {
+    const key = r.type + '|' + r.id;
+    if (skip && skip.has(key)) continue;
+    if (r.type === 'config') { if (!r.deleted && r.data) { if (r.data.custody) S.custody = r.data.custody; if (r.data.prices) S.prices = r.data.prices; } continue; }
+    if (!COLS.includes(r.type)) continue;
+    const arr = S[r.type] || (S[r.type] = []); const i = arr.findIndex(x => x.id === r.id);
+    if (r.deleted) { if (i >= 0) arr.splice(i, 1); }
+    else if (i >= 0) arr[i] = r.data; else arr.push(r.data);
+  }
+  if (ME && ME.id) { const u = S.users.find(x => x.id === ME.id); if (u) ME = u; }
+  if (TENANT) { const c = S.contracts.find(x => x.id === TENANT.id); if (c) TENANT = c; }
+}
+async function sync(force) {
+  if (!CLOUD || !SESSION || syncing) return false;
+  if (!navigator.onLine) { renderHeaderSync(); return false; }
+  syncing = true; renderHeaderSync();
+  try {
+    // ١) رفع الصور المعلّقة
+    for (const id of pendingPhotos.slice()) {
+      const data = await photoGetLocal(id);
+      if (!data) { pendingPhotos = pendingPhotos.filter(x => x !== id); continue; }
+      const r = await api('upPhoto', { id, data });
+      if (r && r.ok) { pendingPhotos = pendingPhotos.filter(x => x !== id); await kvSet('pendingPhotos', pendingPhotos); }
+      else break;
+    }
+    // ٢) رفع التعديلات
+    const start = snapshotMap(), changes = [];
+    for (const k in start) if (SNAP[k] !== start[k]) { const [type, id] = k.split('|'); changes.push({ type, id, data: JSON.parse(start[k]) }); }
+    for (const k in SNAP) if (!(k in start)) { const [type, id] = k.split('|'); changes.push({ type, id, deleted: true }); }
+    if (changes.length) {
+      const r = await api('push', { records: changes });
+      if (!r || !r.ok) throw new Error(r && r.error || 'push');
+    }
+    // ٣) جلب تعديلات الآخرين
+    const r = await api('pull', { since: Math.max(0, (S._since || 0) - 3000) });
+    if (!r || !r.ok) throw new Error(r && r.error || 'pull');
+    const now = snapshotMap(), skip = new Set();
+    for (const k in now) if (now[k] !== start[k]) skip.add(k);
+    mergeRemote(r.records || [], skip);
+    S._since = r.now;
+    SNAP = snapshotMap(); skip.forEach(k => { if (k in start) SNAP[k] = start[k]; else delete SNAP[k]; });
+    await kvSet('snap', SNAP); await kvSet('state', S);
+    lastSyncOk = Date.now();
+    return true;
+  } catch (e) {
+    if (force) toast('تعذّرت المزامنة — ستُعاد تلقائياً');
+    return false;
+  } finally { syncing = false; renderHeaderSync(); }
+}
+function scheduleSync() { clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(), 1500); }
+async function photoGet(id) {
+  if (!id) return null;
+  let d = await photoGetLocal(id);
+  if (d || !CLOUD || !SESSION || !navigator.onLine) return d;
+  try { const r = await api('getPhotos', { ids: [id] }); d = r && r.ok && r.photos[id]; if (d) await photoSet(id, d); } catch (e) {}
+  return d || null;
+}
+async function save() { await kvSet('state', S); renderHeaderSync(); if (CLOUD && SESSION) scheduleSync(); }
 
 const STEPS = ['باب الشقة برقمها', 'عداد الكهرباء', 'الصالة', 'الغرف', 'المطبخ', 'دورة المياه'];
 const STATUS = { rented: 'مؤجرة', vacant_ready: 'شاغرة جاهزة', vacant_check: 'شاغرة تحتاج مطابقة', maint: 'تحت الصيانة' };
@@ -127,7 +220,7 @@ function liveCamera(title, stampLines) {
     };
   });
 }
-async function storePhoto(p) { const id = 'p_' + uid(); await photoSet(id, p.data); return id; }
+async function storePhoto(p) { const id = 'p_' + uid(); await photoSet(id, p.data); if (CLOUD) { pendingPhotos.push(id); await kvSet('pendingPhotos', pendingPhotos); } return id; }
 
 /* ================= الجلسة والتنقل ================= */
 let ME = null, TENANT = null, stack = [], vaultOpen = false;
@@ -154,15 +247,20 @@ function hdr(title, back = true) {
 }
 function renderHeaderSync() {
   const b = $('#sync'); if (!b) return;
-  b.innerHTML = navigator.onLine ? (S.pending ? `${ic('cloud')}<small>${S.pending}</small>` : ic('cloudOk')) : `${ic('offline')}<small>${S.pending || 0}</small>`;
+  const n = diffCount();
+  if (!navigator.onLine) b.innerHTML = `${ic('offline')}<small>${n}</small>`;
+  else if (syncing) b.innerHTML = `${ic('cloud')}<small>…</small>`;
+  else b.innerHTML = n ? `${ic('cloud')}<small>${n}</small>` : ic('cloudOk');
 }
 window.syncNow = async () => {
-  // لا يوجد خادم سحابي مربوط بعد — البيانات محفوظة بأمان على الجهاز.
-  if (!navigator.onLine) return toast(`أوفلاين — ${S.pending || 0} عملية محفوظة محلياً بانتظار الرفع`);
-  toast(`محفوظ على الجهاز (${S.pending || 0} عملية). اربط الخادم السحابي لتفعيل الرفع التلقائي`);
+  if (!CLOUD || !SESSION) return toast('البيانات محفوظة على الجهاز');
+  if (!navigator.onLine) return toast(`أوفلاين — ${diffCount()} تعديل محفوظ على الجهاز، يُرفع تلقائياً عند عودة الاتصال`);
+  toast('جاري المزامنة…');
+  const ok = await sync(true);
+  if (ok) { toast('تمت المزامنة مع الخادم ✅'); const top = stack[stack.length - 1]; if (top) top[0](...top[1]); }
 };
-window.addEventListener('online', renderHeaderSync); window.addEventListener('offline', renderHeaderSync);
-window.logout = () => { leaveVault(); ME = null; TENANT = null; stack = []; view(loginScreen); };
+window.addEventListener('online', () => { renderHeaderSync(); sync(); }); window.addEventListener('offline', renderHeaderSync);
+window.logout = async () => { leaveVault(); if (CLOUD && SESSION && navigator.onLine) { try { await sync(); } catch (e) {} } ME = null; TENANT = null; SESSION = null; await kvSet('session', null); stack = []; view(loginScreen); };
 
 /* ================= الدخول ================= */
 function loginScreen(tab = 'staff') {
@@ -176,11 +274,48 @@ function loginScreen(tab = 'staff') {
     <p class="muted center">الرموز يصدرها المهندس عبدالرؤوف حسن — تواصل معه للحصول على رمزك</p>` : `
     <label>رقم عقد الإيجار</label><input id="tc">
     <label>رقم الجوال</label><input id="tp" inputmode="tel" placeholder="05xxxxxxxx">
-    <button class="btn" onclick="tenantOtp()">إرسال رمز التحقق</button><div id="otpbox"></div>`}
+    <button class="btn" onclick="${CLOUD ? 'tenantCloud()' : 'tenantOtp()'}">${CLOUD ? 'دخول' : 'إرسال رمز التحقق'}</button><div id="otpbox"></div>`}
   </div>`;
 }
 window.loginTab = t => { stack = []; view(loginScreen, t); };
-window.doLogin = () => {
+async function enterApp() {
+  stack = [];
+  if (ME.mustChange) return firstChange(ME);
+  view(ME.role === 'tech' ? techHome : home);
+  setTimeout(pushAlerts, 800);
+}
+async function cloudLogin(un, pw) {
+  const key = un.toLowerCase();
+  const offline = (await kvGet('offlineCreds')) || {};
+  if (navigator.onLine) {
+    toast('جاري الدخول…');
+    let r = null;
+    try { r = await api('login', { user: un, pin: pw }); } catch (e) { r = null; }
+    if (r && r.ok) {
+      SESSION = { token: r.token, uid: r.me.id, kind: 'staff' }; await kvSet('session', SESSION);
+      offline[key] = { h: await sha(key + ':' + pw), uid: r.me.id, token: r.token }; await kvSet('offlineCreds', offline);
+      if (!S.users.some(u => u.id === r.me.id)) S.users.push(r.me);
+      ME = S.users.find(u => u.id === r.me.id);
+      await sync(true);
+      ME = S.users.find(u => u.id === r.me.id) || r.me;
+      return enterApp();
+    }
+    if (r && !r.ok) return toast(r.error || 'بيانات الدخول غير صحيحة');
+  }
+  const c = offline[key];
+  if (c && c.h === await sha(key + ':' + pw)) {
+    SESSION = { token: c.token, uid: c.uid, kind: 'staff' }; await kvSet('session', SESSION);
+    ME = S.users.find(u => u.id === c.uid);
+    if (ME) { toast('دخول أوفلاين — تُرفع التعديلات عند عودة الاتصال'); return enterApp(); }
+  }
+  toast(navigator.onLine ? 'تعذّر الاتصال بالخادم — حاول مرة أخرى' : 'لا يوجد اتصال — الدخول أوفلاين متاح فقط لمن دخل سابقاً على هذا الجهاز');
+}
+window.doLogin = async () => {
+  if (CLOUD) {
+    const un = $('#lu').value.trim(), pw = $('#lp').value.trim();
+    if (!un || !pw) return toast('أدخل اسم المستخدم والرمز');
+    return cloudLogin(un, pw);
+  }
   const lp = $('#lp').value.trim();
   const u = lp && S.users.find(x => x.user === $('#lu').value.trim() && x.pin && x.pin === lp);
   if (!u) return toast('بيانات الدخول غير صحيحة');
@@ -203,10 +338,34 @@ function firstChange(u) {
     if (a.length < 6) return toast('الرمز السري 6 خانات على الأقل');
     if (a === '1234' || a !== b) return toast('الرمزان غير متطابقين أو الرمز ضعيف');
     if (u.vault && (v.length < 4 || v === a)) return toast('رمز الخزنة 4 أرقام على الأقل ومختلف عن الرمز السري');
+    if (CLOUD) {
+      if (!navigator.onLine) return toast('تغيير الرموز يحتاج اتصالاً بالإنترنت');
+      toast('جاري الحفظ…');
+      const r = await api('setCreds', { userId: u.id, pin: a, vaultPin: v });
+      if (!r || !r.ok) return toast((r && r.error) || 'تعذّر الحفظ — حاول مرة أخرى');
+      u.mustChange = false;
+      const offline = (await kvGet('offlineCreds')) || {}, key = String(u.user).toLowerCase();
+      offline[key] = { h: await sha(key + ':' + a), uid: u.id, token: SESSION.token }; await kvSet('offlineCreds', offline);
+      SNAP['users|' + u.id] = JSON.stringify(cleanRec('users', u)); await kvSet('snap', SNAP); await kvSet('state', S);
+      m.remove(); toast('تم حفظ رموزك ✅'); return enterApp();
+    }
     u.pin = a; if (u.vault) u.vaultPin = v; u.mustChange = false;
     await save(); m.remove(); toast('تم حفظ رموزك'); view(u.role === 'tech' ? techHome : home);
   };
 }
+window.tenantCloud = async () => {
+  const no = $('#tc').value.trim(), ph = $('#tp').value.trim();
+  if (!no || ph.replace(/\D/g, '').length < 9) return toast('أدخل رقم العقد ورقم الجوال');
+  if (!navigator.onLine) return toast('بوابة المستأجر تحتاج اتصالاً بالإنترنت');
+  toast('جاري الدخول…');
+  let r = null; try { r = await api('tenantLogin', { contractNo: no, phone: ph }); } catch (e) {}
+  if (!r || !r.ok) return toast((r && r.error) || 'تعذّر الاتصال بالخادم');
+  SESSION = { token: r.token, kind: 'tenant', contractId: r.contract.id }; await kvSet('session', SESSION);
+  if (!S.contracts.some(c => c.id === r.contract.id)) S.contracts.push(r.contract);
+  await sync(true);
+  TENANT = S.contracts.find(c => c.id === r.contract.id) || r.contract;
+  stack = []; view(tenantHome);
+};
 let OTP = null;
 window.tenantOtp = () => {
   const c = S.contracts.find(x => x.no === $('#tc').value.trim() && x.phone.replace(/\D/g, '').endsWith($('#tp').value.replace(/\D/g, '').slice(-9)) && $('#tp').value.replace(/\D/g, '').length >= 9);
@@ -387,7 +546,28 @@ window.openVault = () => {
   const step2 = () => {
     const m = modal(`<h2>${ic('vault')} التحقق الثنائي (2FA)</h2><label>رمز الخزنة</label><input id="vp" type="password" inputmode="numeric"><button class="btn" id="vgo">فتح الخزنة</button>`);
     m.querySelector('#vgo').onclick = async () => {
-      if (m.querySelector('#vp').value !== ME.vaultPin) return toast('رمز الخزنة غير صحيح');
+      const vp = m.querySelector('#vp').value;
+      if (CLOUD) {
+        const vkey = 'vault_' + ME.id, cached = await kvGet('vaultCreds') || {};
+        if (navigator.onLine) {
+          toast('جاري التحقق…');
+          let r = null; try { r = await api('verifyVault', { vaultPin: vp }); } catch (e) {}
+          if (r && !r.ok) return toast(r.error || 'رمز الخزنة غير صحيح');
+          if (r && r.ok) {
+            cached[vkey] = await sha(ME.id + ':' + vp); await kvSet('vaultCreds', cached);
+            if (!ME.deviceId) {
+              const b = await api('bindDevice', { deviceId: dev });
+              if (!b || !b.ok) return toast((b && b.error) || 'تعذّر ربط الجهاز');
+              Object.assign(ME, b.user); SNAP['users|' + ME.id] = JSON.stringify(cleanRec('users', ME)); await kvSet('snap', SNAP); await kvSet('state', S);
+              toast('تم ربط حسابك بهذا الجهاز');
+            }
+            m.remove(); return view(vault);
+          }
+        }
+        if (cached[vkey] && cached[vkey] === await sha(ME.id + ':' + vp)) { m.remove(); return view(vault); }
+        return toast(navigator.onLine ? 'تعذّر الاتصال بالخادم' : 'فتح الخزنة أوفلاين متاح بعد أول فتح ناجح على هذا الجهاز');
+      }
+      if (vp !== ME.vaultPin) return toast('رمز الخزنة غير صحيح');
       m.remove(); if (!ME.deviceId) { ME.deviceId = dev; await save(); toast('تم ربط حسابك بهذا الجهاز'); }
       view(vault);
     };
@@ -581,6 +761,7 @@ window.editU = id => { const u = unit(id); form('وحدة ' + u.no, [{ k: 'no', 
 window.editC = id => { const c = id ? S.contracts.find(x => x.id === id) : {}; form(id ? 'تعديل عقد' : 'عقد جديد', [{ k: 'no', l: 'رقم العقد', v: c.no }, { k: 'unitId', l: 'الوحدة', v: c.unitId, opts: S.units.map(u => [u.id, unitLabel(u)]) }, { k: 'tenant', l: 'اسم المستأجر', v: c.tenant }, { k: 'phone', l: 'جوال المستأجر', v: c.phone }, { k: 'start', l: 'بداية العقد', v: c.start, t: 'date' }, { k: 'end', l: 'نهاية العقد', v: c.end, t: 'date' }, { k: 'deposit', l: 'مبلغ التأمين', v: c.deposit || 0, t: 'number' }],
   o => { if (!o.no || !o.tenant || !o.phone || !o.end) { toast('أكمل البيانات'); return false; } if (id) Object.assign(c, o); else { S.contracts.push({ id: uid(), signed: false, ...o }); const u = unit(o.unitId); if (u) u.status = 'rented'; } }); };
 window.editUser = id => { if (!ME.keyMaster) return toast('إدارة المستخدمين والرموز للمهندس عبدالرؤوف فقط'); const u = id ? user(id) : {};
+  if (CLOUD) return editUserCloud(id, u);
   const m = form(id ? 'تعديل مستخدم' : 'مستخدم جديد', [{ k: 'name', l: 'الاسم', v: u.name }, { k: 'title', l: 'المسمى الوظيفي (اختياري)', v: u.title || '' }, { k: 'user', l: 'اسم الدخول', v: u.user }, { k: 'pin', l: 'الرمز السري', v: u.pin }, { k: 'role', l: 'الدور', v: u.role || 'inspector', opts: Object.entries(ROLES) }, { k: 'vault', l: 'صلاحية الخزنة', v: u.vault ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'vaultPin', l: 'رمز الخزنة (2FA)', v: u.vaultPin }],
   o => { o.vault = !!o.vault; if (!o.user || !o.pin) { toast('أكمل البيانات'); return false; }
     if (S.users.some(x => x.user === o.user && x.id !== id)) { toast('اسم الدخول مستخدم'); return false; }
@@ -589,7 +770,38 @@ window.editUser = id => { if (!ME.keyMaster) return toast('إدارة المست
     if (id) Object.assign(u, o); else S.users.push({ id: uid(), deviceId: null, ...o });
     if (ME.id === id) ME = u; },
   id && u.deviceId ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز</button>` : ''); };
-window.resetDev = async id => { if (!ME.keyMaster) return; user(id).deviceId = null; await save(); document.querySelector('.modal').remove(); toast('تم إلغاء ربط الجهاز'); settings('s'); };
+function editUserCloud(id, u) {
+  form(id ? 'تعديل مستخدم' : 'مستخدم جديد', [{ k: 'name', l: 'الاسم', v: u.name }, { k: 'title', l: 'المسمى الوظيفي (اختياري)', v: u.title || '' }, { k: 'user', l: 'اسم الدخول (أحرف إنجليزية)', v: u.user }, { k: 'pin', l: id ? 'رمز سري جديد (اتركه فارغاً لإبقاء الحالي)' : 'الرمز السري (6 خانات على الأقل)', v: '' }, { k: 'role', l: 'الدور', v: u.role || 'inspector', opts: Object.entries(ROLES) }, { k: 'vault', l: 'صلاحية الخزنة', v: u.vault ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'vaultPin', l: id ? 'رمز خزنة جديد (اتركه فارغاً لإبقاء الحالي)' : 'رمز الخزنة (2FA)', v: '' }],
+  async o => {
+    o.vault = !!o.vault; o.user = String(o.user || '').trim().toLowerCase();
+    if (!navigator.onLine) { toast('إدارة المستخدمين تحتاج اتصالاً بالإنترنت'); return false; }
+    if (!o.name || !o.user) { toast('أكمل الاسم واسم الدخول'); return false; }
+    if (!/^[a-z0-9._-]{3,}$/.test(o.user)) { toast('اسم الدخول: 3 أحرف إنجليزية أو أرقام على الأقل'); return false; }
+    if (!id && !o.pin) { toast('حدد الرمز السري'); return false; }
+    if (o.pin && o.pin.length < 6) { toast('الرمز السري 6 خانات على الأقل'); return false; }
+    if (S.users.some(x => String(x.user).toLowerCase() === o.user && x.id !== id)) { toast('اسم الدخول مستخدم'); return false; }
+    if (o.vault && !u.vault && S.users.filter(x => x.vault).length >= 3) { toast('الحد الأقصى للخزنة 3 أشخاص'); return false; }
+    if (o.vault && !u.vault && !o.vaultPin) { toast('حدد رمز الخزنة'); return false; }
+    const pin = o.pin, vp = o.vaultPin; delete o.pin; delete o.vaultPin;
+    const rec = id ? Object.assign(u, o) : Object.assign({ id: 'u_' + uid(), deviceId: null, mustChange: false }, o);
+    toast('جاري الحفظ…');
+    const r1 = await api('push', { records: [{ type: 'users', id: rec.id, data: cleanRec('users', rec) }] });
+    if (!r1 || !r1.ok || (r1.rejected || []).length) { toast((r1 && r1.error) || 'تعذّر حفظ المستخدم'); return false; }
+    if (pin || vp) { const r2 = await api('setCreds', { userId: rec.id, pin, vaultPin: vp }); if (!r2 || !r2.ok) { toast((r2 && r2.error) || 'تعذّر حفظ الرموز'); return false; } }
+    if (!id) S.users.push(rec);
+    SNAP['users|' + rec.id] = JSON.stringify(cleanRec('users', rec));
+    toast('تم الحفظ ✅');
+  },
+  id && u.deviceId ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز</button>` : '');
+}
+window.resetDev = async id => { if (!ME.keyMaster) return;
+  if (CLOUD) {
+    if (!navigator.onLine) return toast('يحتاج اتصالاً بالإنترنت');
+    const r = await api('resetDevice', { userId: id });
+    if (!r || !r.ok) return toast((r && r.error) || 'تعذّر إلغاء الربط');
+    Object.assign(user(id), r.user); SNAP['users|' + id] = JSON.stringify(cleanRec('users', user(id))); await kvSet('snap', SNAP); await kvSet('state', S);
+    document.querySelectorAll('.modal').forEach(x => x.remove()); toast('تم إلغاء ربط الجهاز'); return settings('s');
+  } user(id).deviceId = null; await save(); document.querySelector('.modal').remove(); toast('تم إلغاء ربط الجهاز'); settings('s'); };
 
 
 /* ===== الحذف والبدء من جديد ===== */
@@ -630,8 +842,8 @@ window.delU = id => {
 window.wipeAll = () => {
   confirmBox('البدء من جديد', 'سيتم حذف <b>كل العمائر والوحدات والجرد والصور والعقود والبلاغات</b>.<br>يبقى المستخدمون وكلمات السر وقائمة الأسعار كما هي. لا يمكن التراجع.', 'مسح', async () => {
     S.buildings = []; S.units = []; S.inspections = []; S.tickets = []; S.contracts = []; S.notifRead = []; S.pending = 0;
-    await tx('photos', 'readwrite', st => st.clear());
-    await kvSet('state', S); toast('تم المسح — أضف عمائرك الآن'); settings('b');
+    await tx('photos', 'readwrite', st => st.clear()); pendingPhotos = []; await kvSet('pendingPhotos', pendingPhotos);
+    await save(); toast('تم المسح — أضف عمائرك الآن'); settings('b');
   });
 };
 
@@ -639,7 +851,21 @@ window.wipeAll = () => {
 (async () => {
   await idb();
   S = await kvGet('state');
-  if (!S) { S = seed(); await kvSet('state', S); }
+  if (CLOUD) {
+    const snap = await kvGet('snap');
+    if (!S) { S = seed(); S.users = []; }
+    pendingPhotos = (await kvGet('pendingPhotos')) || [];
+    if (!snap) {
+      // أول تشغيل بالخادم: ترحيل البيانات المحلية (عدا المستخدمين) ورفع صورها
+      S.users = []; S._since = 0; SNAP = {}; await kvSet('snap', SNAP);
+      const keys = await tx('photos', 'readonly', st => st.getAllKeys());
+      (keys || []).forEach(k => { if (!pendingPhotos.includes(k)) pendingPhotos.push(k); });
+      await kvSet('pendingPhotos', pendingPhotos);
+    } else SNAP = snap;
+    ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users'].forEach(k => { if (!S[k]) S[k] = []; });
+    await kvSet('state', S);
+    setInterval(() => { if (SESSION) sync(); }, 60000);
+  } else if (!S) { S = seed(); await kvSet('state', S); }
   startGPS();
   view(loginScreen);
 })();
