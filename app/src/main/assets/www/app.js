@@ -32,7 +32,7 @@ async function save() { S.pending = (S.pending || 0) + 1; await kvSet('state', S
 
 const STEPS = ['باب الشقة برقمها', 'عداد الكهرباء', 'الصالة', 'الغرف', 'المطبخ', 'دورة المياه'];
 const STATUS = { rented: 'مؤجرة', vacant_ready: 'شاغرة جاهزة', vacant_check: 'شاغرة تحتاج مطابقة', maint: 'تحت الصيانة' };
-const ROLES = { admin: 'المدير العام', inspector: 'مراقب جرد', tech: 'فني صيانة' };
+const ROLES = { admin: 'مدير (صلاحية كاملة)', inspector: 'مراقب جرد', tech: 'فني صيانة' };
 
 /* ================= أيقونات الهوية (خطوط ذهبية بإطار سداسي) ================= */
 const IC = {
@@ -55,6 +55,7 @@ const IC = {
   excel: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/>',
   pdf: '<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h6M9 17h6"/>',
   check: '<path d="M12 2.5l8 4.6v9.8l-8 4.6-8-4.6V7.1z"/><path d="M8.5 12l2.4 2.4 4.6-4.6"/>',
+  users: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.9.3 5 2.6 5 5.8"/>',
   share: '<path d="M4 20l1.3-3.9A8 8 0 1 1 8 18.8z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 1c-1-.4-1.6-1-2-2l1-1-1-2z"/>'
 };
 const ic = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" fill="none" stroke="url(#gold)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${IC[n] || ''}</svg>`;
@@ -62,24 +63,13 @@ const hexIc = (n, dark) => `<span class="hx ${dark ? 'dark' : ''}"><svg viewBox=
 const LOGO = cls => `<img src="logo.png" class="${cls}" alt="شركة منصور عبدالمحسن الرصيص العقارية">`;
 
 function seed() {
-  const b = [
-    { name: 'مجمع النسيم', district: 'النسيم', lat: 24.7310, lng: 46.8250, n: 24 },
-    { name: 'عمارة عبدالله بن عمر', district: 'السويدي', lat: 24.6030, lng: 46.6600, n: 12 },
-    { name: 'مشروع أسامة بن زيد 5', district: 'الملز', lat: 24.6650, lng: 46.7400, n: 12 },
-    { name: 'عمارة الصناعية', district: 'الصناعية', lat: 24.5950, lng: 46.7550, n: 8 }
-  ];
-  const st = ['rented', 'rented', 'rented', 'vacant_ready', 'vacant_check', 'maint'];
   const buildings = [], units = [];
-  b.forEach(x => {
-    const id = uid(); buildings.push({ id, name: x.name, district: x.district, lat: x.lat, lng: x.lng, radius: 150 });
-    for (let i = 1; i <= x.n; i++) units.push({ id: uid(), bId: id, no: String(100 * Math.ceil(i / 4) + ((i - 1) % 4) + 1), type: x.district === 'الصناعية' ? 'تجاري' : 'سكني', status: st[i % st.length], value: 450000, rent: 30000, lastCheck: null, beforePhotos: null, afterPhotos: null });
-  });
   return {
     v: 1, pending: 0,
     users: [
-      { id: uid(), name: 'المدير العام', user: 'admin', pin: '1234', role: 'admin', vault: true, vaultPin: '9999', deviceId: null },
-      { id: uid(), name: 'مراقب الجرد 1', user: 'm1', pin: '1111', role: 'inspector', vault: false },
-      { id: uid(), name: 'الفني 1', user: 't1', pin: '2222', role: 'tech', vault: false }
+      { id: uid(), name: 'الشيخ منصور عبدالمحسن الرصيص', user: 'mansour', pin: '1234', role: 'admin', title: 'المدير العام', vault: true, vaultPin: '', mustChange: true, deviceId: null },
+      { id: uid(), name: 'المهندس عبدالرؤوف حسن', user: 'abdulraoof', pin: '1234', role: 'admin', vault: true, vaultPin: '', mustChange: true, deviceId: null },
+      { id: uid(), name: 'الشيخ سلطان بن منصور الرصيص', user: 'sultan', pin: '1234', role: 'admin', vault: true, vaultPin: '', mustChange: true, deviceId: null }
     ],
     buildings, units, inspections: [], tickets: [], contracts: [],
     custody: ['الباب الرئيسي', 'المفاتيح', 'المكيفات', 'السخان', 'الإنارة', 'الأفياش والمفاتيح', 'أبواب الغرف', 'دواليب المطبخ', 'المغاسل والخلاطات', 'كرسي الحمام', 'النوافذ والزجاج', 'الدهان والجدران'],
@@ -156,11 +146,11 @@ const unitLabel = u => u ? `${bld(u.bId).name} — شقة ${u.no}` : '—';
 
 function hdr(title, back = true) {
   const n = notifications().filter(x => !S.notifRead.includes(x.k)).length;
-  const who = ME ? `${esc(ME.name)}<small> · ${ROLES[ME.role]}</small>` : TENANT ? `${esc(TENANT.tenant)}<small> · مستأجر</small>` : '';
+  const who = ME ? `${esc(ME.name)}<small> · ${esc(ME.title || ROLES[ME.role])}</small>` : TENANT ? `${esc(TENANT.tenant)}<small> · مستأجر</small>` : '';
   return `<div class="hdr">${back && stack.length > 1 ? `<button class="ib" onclick="appBack()">${ic('back')}</button>` : LOGO('hlogo')}
     <div class="who"><b>${esc(title || 'شركة منصور عبدالمحسن الرصيص العقارية')}</b><small>${who}</small></div>
     ${ME && ME.role !== 'tech' ? `<button class="ib" id="sync" onclick="syncNow()"></button><button class="ib" onclick="showNotifs()">${ic('bell')}${n ? `<span class="badge">${n}</span>` : ''}</button>` : ''}
-    <button class="ib" onclick="logout()">${ic('logout')}</button></div>`;
+    <button class="ib" onclick="logout()">${ic('logout')}</button></div>${ME && ME.role === 'admin' ? `<div class="hdr2"><button class="tb" onclick="openSettings('b')">${ic('settings')} الإعدادات</button><button class="tb" onclick="openSettings('s')">${ic('users')} المستخدمون</button></div>` : ''}`;
 }
 function renderHeaderSync() {
   const b = $('#sync'); if (!b) return;
@@ -183,7 +173,7 @@ function loginScreen(tab = 'staff') {
     <label>اسم المستخدم</label><input id="lu" autocomplete="off">
     <label>الرمز السري</label><input id="lp" type="password" inputmode="numeric">
     <button class="btn" onclick="doLogin()">دخول</button>
-    <p class="muted center">أول دخول: admin / 1234 — غيّره فوراً من الإعدادات</p>` : `
+    <p class="muted center">الرمز المؤقت لأول دخول: 1234 — يُطلب منك تغييره مباشرة</p>` : `
     <label>رقم عقد الإيجار</label><input id="tc">
     <label>رقم الجوال</label><input id="tp" inputmode="tel" placeholder="05xxxxxxxx">
     <button class="btn" onclick="tenantOtp()">إرسال رمز التحقق</button><div id="otpbox"></div>`}
@@ -194,9 +184,28 @@ window.doLogin = () => {
   const u = S.users.find(x => x.user === $('#lu').value.trim() && x.pin === $('#lp').value.trim());
   if (!u) return toast('بيانات الدخول غير صحيحة');
   ME = u; stack = [];
+  if (u.mustChange) return firstChange(u);
   view(u.role === 'tech' ? techHome : home);
   setTimeout(pushAlerts, 800);
 };
+function firstChange(u) {
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<div class="sheet"><h2>${ic('vault')} مرحباً ${esc(u.name)}</h2>
+    <p class="muted">هذا أول دخول لك. اختر رمزاً سرياً خاصاً بك بدل الرمز المؤقت.</p>
+    <label>الرمز السري الجديد (6 خانات على الأقل)</label><input id="np1" type="password">
+    <label>تأكيد الرمز السري</label><input id="np2" type="password">
+    ${u.vault ? `<label>رمز الخزنة (2FA) — 4 أرقام على الأقل ومختلف عن الرمز السري</label><input id="nvp" type="password" inputmode="numeric">` : ''}
+    <button class="btn" id="npsave">حفظ والدخول</button></div>`;
+  document.body.appendChild(m);
+  m.querySelector('#npsave').onclick = async () => {
+    const a = m.querySelector('#np1').value, b = m.querySelector('#np2').value, v = u.vault ? m.querySelector('#nvp').value.trim() : '';
+    if (a.length < 6) return toast('الرمز السري 6 خانات على الأقل');
+    if (a === '1234' || a !== b) return toast('الرمزان غير متطابقين أو الرمز ضعيف');
+    if (u.vault && (v.length < 4 || v === a)) return toast('رمز الخزنة 4 أرقام على الأقل ومختلف عن الرمز السري');
+    u.pin = a; if (u.vault) u.vaultPin = v; u.mustChange = false;
+    await save(); m.remove(); toast('تم حفظ رموزك'); view(u.role === 'tech' ? techHome : home);
+  };
+}
 let OTP = null;
 window.tenantOtp = () => {
   const c = S.contracts.find(x => x.no === $('#tc').value.trim() && x.phone.replace(/\D/g, '').endsWith($('#tp').value.replace(/\D/g, '').slice(-9)) && $('#tp').value.replace(/\D/g, '').length >= 9);
@@ -249,7 +258,6 @@ function home() {
     <button class="act" onclick="view(maintAdmin)">${hexIc('maint')}<b>الصيانة والبلاغات</b><small>أوامر العمل وحالة الإنجاز</small></button>
     <button class="act" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشاغر الجاهز + واتساب</small></button>
   </div>
-  ${ME.role === 'admin' ? `<button class="btn sec" style="margin-top:14px" onclick="view(settings)">${ic('settings')} الإعدادات: العمائر، الوحدات، العقود، المستخدمون، الأسعار</button>` : ''}
   </div>`;
   renderHeaderSync();
 }
@@ -548,12 +556,13 @@ function settings(tab = 'b') {
     `<button class="btn" onclick="editB()">+ إضافة عمارة</button>`;
   if (tab === 'u') body = `<div class="units">${S.units.map(u => `<button class="u st-${u.status}" onclick="editU('${u.id}')">${esc(u.no)}<small>${esc(bld(u.bId).name.slice(0, 12))}</small></button>`).join('')}</div>`;
   if (tab === 'c') body = `<button class="btn" onclick="editC()">+ إدخال عقد جديد</button>` + S.contracts.map(c => `<div class="card" onclick="editC('${c.id}')"><b>عقد ${esc(c.no)} — ${esc(c.tenant)}</b><div class="muted">${esc(unitLabel(unit(c.unitId)))} · ينتهي ${fmtD(c.end)} · ${c.signed ? 'موقّع ✅' : 'غير موقّع'}</div></div>`).join('');
-  if (tab === 's') body = `<p class="muted">صلاحية الخزنة: ${S.users.filter(u => u.vault).length}/3</p>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${ROLES[u.role]}${u.vault ? ' · 🔐 خزنة' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
+  if (tab === 's') body = `<p class="muted">صلاحية الخزنة: ${S.users.filter(u => u.vault).length}/3</p>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
   if (tab === 'p') body = `<div class="card"><table>${S.custody.map((n, i) => `<tr><td>${esc(n)}</td><td style="width:110px"><input type="number" value="${S.prices[n] || 0}" onchange="S.prices['${n.replace(/'/g, '')}']=+this.value;save()"></td></tr>`).join('')}</table></div>
     <div class="row"><input id="newc" placeholder="بند عهدة جديد"><button class="btn sm" onclick="addCustody()">إضافة</button></div>`;
   $('#app').innerHTML = hdr('الإعدادات') + `<div class="wrap"><div class="tabs" style="flex-wrap:wrap">${T('b', 'العمائر')}${T('u', 'الوحدات')}${T('c', 'العقود')}${T('s', 'المستخدمون')}${T('p', 'الأسعار')}</div>${body}</div>`;
 }
 window.settings = settings;
+window.openSettings = t => { if (stack.length && stack[stack.length - 1][0] === settings) { stack[stack.length - 1] = [settings, [t]]; settings(t); } else view(settings, t); };
 window.setTab = t => { stack[stack.length - 1] = [settings, [t]]; settings(t); };
 window.addCustody = async () => { const n = $('#newc').value.trim(); if (!n) return; S.custody.push(n); S.prices[n] = 0; await save(); settings('p'); };
 window.setLoc = async id => { const f = await getFix(); if (!f) return toast('تعذر تحديد الموقع'); const b = bld(id); b.lat = f.lat; b.lng = f.lng; await save(); toast('تم تحديث موقع ' + b.name); settings('b'); };
@@ -570,7 +579,7 @@ window.editU = id => { const u = unit(id); form('وحدة ' + u.no, [{ k: 'no', 
 window.editC = id => { const c = id ? S.contracts.find(x => x.id === id) : {}; form(id ? 'تعديل عقد' : 'عقد جديد', [{ k: 'no', l: 'رقم العقد', v: c.no }, { k: 'unitId', l: 'الوحدة', v: c.unitId, opts: S.units.map(u => [u.id, unitLabel(u)]) }, { k: 'tenant', l: 'اسم المستأجر', v: c.tenant }, { k: 'phone', l: 'جوال المستأجر', v: c.phone }, { k: 'start', l: 'بداية العقد', v: c.start, t: 'date' }, { k: 'end', l: 'نهاية العقد', v: c.end, t: 'date' }, { k: 'deposit', l: 'مبلغ التأمين', v: c.deposit || 0, t: 'number' }],
   o => { if (!o.no || !o.tenant || !o.phone || !o.end) { toast('أكمل البيانات'); return false; } if (id) Object.assign(c, o); else { S.contracts.push({ id: uid(), signed: false, ...o }); const u = unit(o.unitId); if (u) u.status = 'rented'; } }); };
 window.editUser = id => { const u = id ? user(id) : {};
-  const m = form(id ? 'تعديل مستخدم' : 'مستخدم جديد', [{ k: 'name', l: 'الاسم', v: u.name }, { k: 'user', l: 'اسم الدخول', v: u.user }, { k: 'pin', l: 'الرمز السري', v: u.pin }, { k: 'role', l: 'الدور', v: u.role || 'inspector', opts: Object.entries(ROLES) }, { k: 'vault', l: 'صلاحية الخزنة', v: u.vault ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'vaultPin', l: 'رمز الخزنة (2FA)', v: u.vaultPin }],
+  const m = form(id ? 'تعديل مستخدم' : 'مستخدم جديد', [{ k: 'name', l: 'الاسم', v: u.name }, { k: 'title', l: 'المسمى الوظيفي (اختياري)', v: u.title || '' }, { k: 'user', l: 'اسم الدخول', v: u.user }, { k: 'pin', l: 'الرمز السري', v: u.pin }, { k: 'role', l: 'الدور', v: u.role || 'inspector', opts: Object.entries(ROLES) }, { k: 'vault', l: 'صلاحية الخزنة', v: u.vault ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'vaultPin', l: 'رمز الخزنة (2FA)', v: u.vaultPin }],
   o => { o.vault = !!o.vault; if (!o.user || !o.pin) { toast('أكمل البيانات'); return false; }
     if (S.users.some(x => x.user === o.user && x.id !== id)) { toast('اسم الدخول مستخدم'); return false; }
     if (o.vault && !u.vault && S.users.filter(x => x.vault).length >= 3) { toast('الحد الأقصى للخزنة 3 أشخاص'); return false; }

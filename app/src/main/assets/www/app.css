@@ -76,3 +76,5 @@ h2 .i{width:22px;height:22px;vertical-align:-4px}
 .hx .i{position:absolute;left:50%;top:50%;width:28px;height:28px;transform:translate(-50%,-50%)}
 .hx.dark .i{stroke:#0B1730}
 .login h2{margin-top:4px;letter-spacing:.5px}
+.hdr2{display:flex;gap:8px;padding:8px 14px;background:#0d1b3a;border-bottom:1px solid var(--line)}
+.tb{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;background:var(--navy2);border:1px solid var(--line);color:var(--gold2);border-radius:10px;padding:9px;font-weight:700;font-size:14px}
