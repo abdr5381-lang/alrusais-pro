@@ -307,20 +307,33 @@ function distM_(a, b) {
   var h = Math.pow(Math.sin(dLa / 2), 2) + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.pow(Math.sin(dLo / 2), 2);
   return 2 * R * Math.asin(Math.sqrt(h));
 }
+function riyadh_(fmt) { return Utilities.formatDate(new Date(), 'Asia/Riyadh', fmt); }
+function hm_(t) { var m = String(t || '').match(/^(\d{1,2}):(\d{2})/); return m ? (+m[1]) * 60 + (+m[2]) : null; }
+function shiftOf_(prof, n) {
+  if (n === 2) return { start: prof.s2Start || '', end: prof.s2End || '' };
+  return { start: prof.s1Start || prof.shiftStart || '', end: prof.s1End || prof.shiftEnd || '' };
+}
 function attendanceCheck_(x, s) {
   if (s.kind !== 'staff' || s.me.role !== 'marketing') return { ok: false, error: 'تسجيل الحضور لموظفي التسويق فقط' };
   if (x.deleted || !x.data || x.data.userId !== s.me.id) return { ok: false, error: 'غير مسموح' };
   var prof = findRecord_('marketers', s.me.id);
   if (!prof || prof.lat == null || prof.lng == null) return { ok: false, error: 'لم يُحدَّد موقع عملك بعد' };
-  var now = Date.now(), cur = findRecord_('attendance', x.id), d = x.data;
+  var now = Date.now(), d = x.data, n = Number(d.shift) === 2 ? 2 : 1, today = riyadh_('yyyy-MM-dd');
+  if (d.date !== today) return { ok: false, error: 'تاريخ الجوال غير صحيح — اضبط التاريخ والوقت تلقائياً' };
+  if (x.id !== 'att_' + s.me.id + '_' + today + '_' + n) return { ok: false, error: 'غير مسموح' };
+  var sh = shiftOf_(prof, n), cur = findRecord_('attendance', x.id);
   if (!cur) {
+    if (!sh.start || !sh.end) return { ok: false, error: 'هذه الفترة غير محددة في دوامك' };
+    var nowM = hm_(riyadh_('HH:mm')), st = hm_(sh.start), en = hm_(sh.end);
+    if (nowM < st - 60) return { ok: false, error: 'لم يبدأ وقت الحضور لهذه الفترة بعد (يبدأ قبل ' + sh.start + ' بساعة)' };
+    if (nowM > en) return { ok: false, error: 'انتهى وقت هذه الفترة (' + sh.end + ')' };
     if (!d.inGps || !d.inPhoto) return { ok: false, error: 'الحضور يحتاج الموقع والصورة' };
     var dist = distM_(d.inGps, { lat: Number(prof.lat), lng: Number(prof.lng) });
     if (dist > GEO_RADIUS) return { ok: false, error: 'أنت خارج موقع العمل (' + Math.round(dist) + ' م)' };
-    return { ok: true, data: { id: x.id, userId: s.me.id, date: d.date, inAt: now, inGps: d.inGps, inDist: Math.round(dist * 10) / 10, inPhoto: d.inPhoto,
-      shiftStart: prof.shiftStart || '', shiftEnd: prof.shiftEnd || '', outAt: null, outGps: null } };
+    return { ok: true, data: { id: x.id, userId: s.me.id, date: today, shift: n, inAt: now, inGps: d.inGps, inDist: Math.round(dist * 10) / 10, inPhoto: d.inPhoto,
+      shiftStart: sh.start, shiftEnd: sh.end, outAt: null, outGps: null } };
   }
-  if (cur.outAt) return { ok: false, error: 'سُجّل الانصراف مسبقاً' };
+  if (cur.outAt) return { ok: false, error: 'سُجّل الانصراف لهذه الفترة مسبقاً' };
   if (!d.outGps) return { ok: false, error: 'الانصراف يحتاج الموقع' };
   cur.outAt = now; cur.outGps = d.outGps;
   cur.outDist = Math.round(distM_(d.outGps, { lat: Number(prof.lat), lng: Number(prof.lng) }) * 10) / 10;

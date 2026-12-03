@@ -857,6 +857,12 @@ const hhmm = t => { if (!t) return '—'; const d = new Date(t), p = n => String
 const mins = s => { const m = String(s || '').match(/^(\d{1,2}):(\d{2})/); return m ? (+m[1]) * 60 + (+m[2]) : null; };
 const marketers = () => S.users.filter(u => u.role === 'marketing');
 const prof = id => (S.marketers || []).find(x => x.id === id) || {};
+const DEF_SHIFTS = { s1Start: '08:00', s1End: '13:00', s2Start: '16:00', s2End: '22:00' };
+function shiftsOf(p) {
+  const L = [{ n: 1, start: p.s1Start || p.shiftStart || '', end: p.s1End || p.shiftEnd || '' }, { n: 2, start: p.s2Start || '', end: p.s2End || '' }];
+  return L.filter(x => x.start && x.end);
+}
+const shiftTxt = p => shiftsOf(p).map(x => `${x.start}–${x.end}`).join(' و ') || '—';
 function freshFix() {
   // قراءة GPS حديثة: أول قراءة تصل بعد الطلب (من التتبع المستمر أو من طلب مباشر)
   return new Promise(res => {
@@ -889,19 +895,21 @@ function marketingTeam() {
   ${ME.keyMaster ? `<button class="btn" style="margin:0 0 12px" onclick="marketerForm()">+ إضافة موظف تسويق</button>` : `<p class="muted">إضافة الموظفين وتعديل بياناتهم للمهندس عبدالرؤوف فقط.</p>`}
   ${L.map(u => { const p = prof(u.id); return `<div class="card" ${ME.keyMaster ? `onclick="marketerForm('${u.id}')"` : ''}>
     <b>${esc(u.name)}</b><div class="muted">${esc(u.user)}${p.phone ? ' · ' + esc(p.phone) : ''}</div>
-    <div class="muted">الدوام: ${esc(p.shiftStart || '—')} إلى ${esc(p.shiftEnd || '—')} · ${p.lat != null ? `موقع العمل: ${esc(p.place || 'محدد')} (نطاق 10م)` : '<span class="bad">لم يُحدَّد موقع العمل</span>'}</div></div>`; }).join('') || '<p class="muted center">لا يوجد موظفون بعد</p>'}
+    <div class="muted">الدوام: ${esc(shiftTxt(p))} · ${p.lat != null ? `موقع العمل: ${esc(p.place || 'محدد')} (نطاق 10م)` : '<span class="bad">لم يُحدَّد موقع العمل</span>'}</div></div>`; }).join('') || '<p class="muted center">لا يوجد موظفون بعد</p>'}
   <p class="muted">سجلات الحضور والانصراف لا يعدّلها أحد، ويطّلع عليها أصحاب صلاحية الخزنة فقط (الخزنة ← الحضور).</p></div>`;
 }
 window.marketingTeam = marketingTeam;
 window.marketerForm = id => {
   if (!ME.keyMaster) return toast('للمهندس عبدالرؤوف فقط');
   if (CLOUD && !navigator.onLine) return toast('يحتاج اتصالاً بالإنترنت');
-  const u = id ? user(id) : {}, p = id ? prof(id) : { shiftStart: '08:00', shiftEnd: '12:00' };
+  const u = id ? user(id) : {}, p = id ? Object.assign({}, DEF_SHIFTS, prof(id)) : Object.assign({}, DEF_SHIFTS);
+  if (id && p.shiftStart && !prof(id).s1Start) { p.s1Start = p.shiftStart; p.s1End = p.shiftEnd; }
   form(id ? 'بيانات موظف التسويق' : 'موظف تسويق جديد', [
     { k: 'name', l: 'الاسم', v: u.name }, { k: 'user', l: 'اسم الدخول (أحرف إنجليزية)', v: u.user },
     { k: 'pin', l: id ? 'رمز سري جديد (اتركه فارغاً لإبقاء الحالي)' : 'الرمز السري (6 خانات على الأقل)', v: '' },
     { k: 'phone', l: 'الجوال', v: p.phone }, { k: 'idNo', l: 'رقم الهوية (اختياري)', v: p.idNo }, { k: 'notes', l: 'ملاحظات', v: p.notes },
-    { k: 'shiftStart', l: 'بداية الدوام', v: p.shiftStart || '08:00', t: 'time' }, { k: 'shiftEnd', l: 'نهاية الدوام', v: p.shiftEnd || '12:00', t: 'time' },
+    { k: 's1Start', l: 'الفترة الأولى — من', v: p.s1Start, t: 'time' }, { k: 's1End', l: 'الفترة الأولى — إلى', v: p.s1End, t: 'time' },
+    { k: 's2Start', l: 'الفترة الثانية — من (امسحها إن لم توجد)', v: p.s2Start, t: 'time' }, { k: 's2End', l: 'الفترة الثانية — إلى', v: p.s2End, t: 'time' },
     { k: 'place', l: 'اسم موقع العمل', v: p.place }, { k: 'lat', l: 'خط العرض (أو استخدم زر موقعي الحالي)', v: p.lat }, { k: 'lng', l: 'خط الطول', v: p.lng }],
   async o => {
     o.user = String(o.user || '').trim().toLowerCase();
@@ -919,7 +927,8 @@ window.marketerForm = id => {
     } else if (o.pin) rec.pin = o.pin;
     if (!id) S.users.push(rec);
     if (!S.marketers) S.marketers = [];
-    const pr = { id: rec.id, phone: o.phone, idNo: o.idNo, notes: o.notes, shiftStart: o.shiftStart, shiftEnd: o.shiftEnd, place: o.place,
+    if (!o.s1Start || !o.s1End) { toast('حدد الفترة الأولى'); return false; }
+    const pr = { id: rec.id, phone: o.phone, idNo: o.idNo, notes: o.notes, s1Start: o.s1Start, s1End: o.s1End, s2Start: o.s2Start || '', s2End: o.s2End || '', place: o.place,
       lat: String(o.lat).trim() !== '' && !isNaN(parseFloat(o.lat)) ? parseFloat(o.lat) : null, lng: String(o.lng).trim() !== '' && !isNaN(parseFloat(o.lng)) ? parseFloat(o.lng) : null, placeAcc: prof(rec.id).placeAcc };
     const i = S.marketers.findIndex(x => x.id === rec.id); if (i >= 0) S.marketers[i] = pr; else S.marketers.push(pr);
     toast('تم الحفظ ✅');
@@ -930,26 +939,37 @@ window.setWorkHere = async id => {
   const f = await freshFix(); if (!f) return toast('تعذّر تحديد الموقع — فعّل GPS');
   if (f.acc > 20) toast(`تنبيه: دقة GPS الحالية ±${Math.round(f.acc)} م — يُفضّل الوقوف في مكان مكشوف وإعادة المحاولة`);
   if (!S.marketers) S.marketers = [];
-  let p = S.marketers.find(x => x.id === id); if (!p) { p = { id, shiftStart: '08:00', shiftEnd: '12:00' }; S.marketers.push(p); }
+  let p = S.marketers.find(x => x.id === id); if (!p) { p = Object.assign({ id }, DEF_SHIFTS); S.marketers.push(p); }
   p.lat = f.lat; p.lng = f.lng; p.placeAcc = Math.round(f.acc);
   await save(); document.querySelectorAll('.modal').forEach(x => x.remove());
   toast(`تم تعيين موقع العمل ✅ (±${Math.round(f.acc)} م)`); view(marketingTeam);
 };
 
 // --- شاشة موظف التسويق ---
-function myToday() { const d = todayStr(); return (S.attendance || []).find(a => a.userId === ME.id && a.date === d); }
+const attId = n => 'att_' + ME.id + '_' + todayStr() + '_' + n;
+function myShift(n) { return (S.attendance || []).find(a => a.id === attId(n)); }
+function nowMin() { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
 async function marketingHome() {
-  const p = prof(ME.id), t = myToday();
-  const st = !t ? '<span class="bad">لم يُسجَّل الحضور اليوم</span>' : !t.outAt ? `<span class="ok">حاضر منذ ${hhmm(t.inAt)}</span>` : `<span class="ok">حضور ${hhmm(t.inAt)} · انصراف ${hhmm(t.outAt)}</span>`;
+  const p = prof(ME.id), L = shiftsOf(p);
+  const card = sh => {
+    const t = myShift(sh.n), st = mins(sh.start), en = mins(sh.end), nm = nowMin();
+    const open = nm >= st - 60 && nm <= en;
+    let status, btn = '';
+    if (!t) {
+      status = nm > en ? '<span class="bad">لم يُسجَّل حضور هذه الفترة</span>' : nm < st - 60 ? `<span class="muted">يبدأ التسجيل الساعة ${String(Math.floor((st - 60) / 60)).padStart(2, '0')}:${String((st - 60) % 60).padStart(2, '0')}</span>` : '<span class="bad">لم يُسجَّل الحضور</span>';
+      if (open) btn = `<button class="btn" style="padding:16px;font-size:16px" onclick="checkIn(${sh.n})">${ic('vault')} تسجيل الحضور (بصمة + صورة)</button>`;
+    } else if (!t.outAt) {
+      status = `<span class="ok">حاضر منذ ${hhmm(t.inAt)}</span>`;
+      btn = `<button class="btn grn" style="padding:16px;font-size:16px" onclick="checkOut(${sh.n})">${ic('logout')} تسجيل الانصراف (بصمة)</button>`;
+    } else status = `<span class="ok">✅ حضور ${hhmm(t.inAt)} · انصراف ${hhmm(t.outAt)}</span>`;
+    return `<div class="card"><h3 style="margin-top:0">${sh.n === 1 ? 'الفترة الأولى' : 'الفترة الثانية'}: ${esc(sh.start)} – ${esc(sh.end)}</h3><div>${status}</div>${btn}</div>`;
+  };
   $('#app').innerHTML = hdr('شركة منصور الرصيص', false) + `<div class="wrap">
-  <div class="card"><h3 style="margin-top:0">${ic('pending')} دوام اليوم — ${todayStr()}</h3>
-    <div>الدوام: <b>${esc(p.shiftStart || '—')}</b> إلى <b>${esc(p.shiftEnd || '—')}</b></div>
-    <div class="muted">موقع العمل: ${p.lat != null ? esc(p.place || 'محدد') + ' — يجب أن تكون ضمن 10 أمتار' : 'لم يُحدَّد بعد — تواصل مع الإدارة'}</div>
-    <div style="margin-top:8px">${st}</div></div>
-  ${!t ? `<button class="btn" style="padding:18px;font-size:17px" onclick="checkIn()">${ic('vault')} تسجيل الحضور (بصمة + صورة)</button>`
-       : !t.outAt ? `<button class="btn grn" style="padding:18px;font-size:17px" onclick="checkOut()">${ic('logout')} تسجيل الانصراف (بصمة)</button>` : `<div class="card center ok">✅ اكتمل دوام اليوم</div>`}
+  <div class="card"><b>${ic('pending')} دوام اليوم — ${todayStr()}</b>
+    <div class="muted">موقع العمل: ${p.lat != null ? esc(p.place || 'محدد') + ' — يجب أن تكون ضمن 10 أمتار' : 'لم يُحدَّد بعد — تواصل مع الإدارة'}</div></div>
+  ${L.map(card).join('') || '<div class="card bad">لم يُحدَّد دوامك بعد — تواصل مع الإدارة</div>'}
   <div class="grid"><button class="act" style="grid-column:span 2;min-height:90px" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشقق الجاهزة + مشاركة واتساب</small></button></div>
-  <p class="muted center">سجلات الحضور تُحفظ بتوقيت الخادم، ولا يمكن تعديلها.</p></div>`;
+  <p class="muted center">التسجيل متاح من قبل بداية الفترة بساعة حتى نهايتها، ويُحفظ بتوقيت الخادم ولا يمكن تعديله.</p></div>`;
 }
 window.marketingHome = marketingHome;
 async function attendanceGuard() {
@@ -961,10 +981,10 @@ async function attendanceGuard() {
   if (ME.deviceId && ME.deviceId !== dev) { modal(`<h2 class="bad">⛔ جهاز غير معتمد</h2><p>حسابك مربوط بجهاز آخر. تواصل مع المهندس عبدالرؤوف.</p>`); return null; }
   return dev;
 }
-window.checkIn = async () => {
+window.checkIn = async (n = 1) => {
   const p = prof(ME.id);
   if (p.lat == null) return toast('لم يُحدَّد موقع عملك بعد — تواصل مع الإدارة');
-  if (myToday()) return toast('سُجّل حضورك اليوم مسبقاً');
+  if (myShift(n)) return toast('سُجّل حضورك لهذه الفترة مسبقاً');
   const dev = await attendanceGuard(); if (!dev) return;
   if (!(await bio('بصمة الحضور'))) return toast('لم يتم التحقق بالبصمة');
   toast('جاري تحديد موقعك بدقة…');
@@ -978,19 +998,18 @@ window.checkIn = async () => {
   const up = await api('upPhoto', { id: pid, data: ph.data });
   if (!up || !up.ok) return toast('تعذّر رفع الصورة — حاول مرة أخرى');
   pendingPhotos = pendingPhotos.filter(x => x !== pid); await kvSet('pendingPhotos', pendingPhotos);
-  const rec = { id: 'att_' + ME.id + '_' + todayStr(), type: 'attendance' };
-  const r = await api('push', { records: [{ type: 'attendance', id: rec.id, data: { userId: ME.id, date: todayStr(), inGps: { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) }, inPhoto: pid } }] });
+  const r = await api('push', { records: [{ type: 'attendance', id: attId(n), data: { userId: ME.id, date: todayStr(), shift: n, inGps: { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) }, inPhoto: pid } }] });
   if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || (r && r.error) || 'تعذّر تسجيل الحضور');
   if (!ME.deviceId) { const b = await api('bindDevice', { deviceId: dev }); if (b && b.ok) { Object.assign(ME, b.user); SNAP['users|' + ME.id] = JSON.stringify(cleanRec('users', ME)); } }
   await sync(true); toast('تم تسجيل الحضور ✅'); marketingHome();
 };
-window.checkOut = async () => {
-  const t = myToday(); if (!t) return toast('لم يُسجَّل حضورك اليوم');
+window.checkOut = async (n = 1) => {
+  const t = myShift(n); if (!t) return toast('لم يُسجَّل حضورك لهذه الفترة');
   const dev = await attendanceGuard(); if (!dev) return;
   if (!(await bio('بصمة الانصراف'))) return toast('لم يتم التحقق بالبصمة');
   const f = await freshFix(); if (!f) return toast('تعذّر تحديد الموقع — فعّل GPS');
   toast('جاري تسجيل الانصراف…');
-  const r = await api('push', { records: [{ type: 'attendance', id: t.id, data: { userId: ME.id, date: t.date, outGps: { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) } } }] });
+  const r = await api('push', { records: [{ type: 'attendance', id: t.id, data: { userId: ME.id, date: t.date, shift: n, outGps: { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) } } }] });
   if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || (r && r.error) || 'تعذّر تسجيل الانصراف');
   await sync(true); toast('تم تسجيل الانصراف ✅'); marketingHome();
 };
@@ -1000,21 +1019,26 @@ let attDate = null;
 function attendanceReport() {
   const d = attDate || todayStr(), recs = (S.attendance || []).filter(a => a.date === d);
   const rows = marketers().map(u => {
-    const a = recs.find(x => x.userId === u.id), p = prof(u.id);
-    if (!a) return `<tr><td>${esc(u.name)}</td><td colspan="4" class="bad">غائب / لم يسجّل</td></tr>`;
-    const st = mins(a.shiftStart || p.shiftStart), en = mins(a.shiftEnd || p.shiftEnd), iD = new Date(a.inAt), inM = iD.getHours() * 60 + iD.getMinutes();
-    const late = st != null && inM > st ? inM - st : 0;
-    let early = 0; if (a.outAt && en != null) { const o = new Date(a.outAt), oM = o.getHours() * 60 + o.getMinutes(); if (oM < en) early = en - oM; }
-    return `<tr><td>${esc(u.name)}</td><td>${hhmm(a.inAt)}${late ? `<br><small class="bad">تأخير ${late} د</small>` : ''}</td><td>${a.outAt ? hhmm(a.outAt) : '<span class="muted">—</span>'}${early ? `<br><small class="bad">مبكر ${early} د</small>` : ''}</td><td>${a.inDist != null ? a.inDist + ' م' : ''}</td><td><button class="btn sm sec" onclick="showPhoto('${a.inPhoto}')">صورة</button></td></tr>`;
+    const p = prof(u.id), L = shiftsOf(p);
+    if (!L.length) return `<tr><td>${esc(u.name)}</td><td colspan="5" class="muted">لم يُحدَّد الدوام</td></tr>`;
+    return L.map(sh => {
+      const a = recs.find(x => x.userId === u.id && (x.shift || 1) === sh.n);
+      const label = sh.n === 1 ? 'الأولى' : 'الثانية';
+      if (!a) return `<tr><td>${esc(u.name)}</td><td>${label}</td><td colspan="4" class="bad">لم يسجّل</td></tr>`;
+      const st = mins(a.shiftStart || sh.start), en = mins(a.shiftEnd || sh.end), iD = new Date(a.inAt), inM = iD.getHours() * 60 + iD.getMinutes();
+      const late = st != null && inM > st ? inM - st : 0;
+      let early = 0; if (a.outAt && en != null) { const o = new Date(a.outAt), oM = o.getHours() * 60 + o.getMinutes(); if (oM < en) early = en - oM; }
+      return `<tr><td>${esc(u.name)}</td><td>${label}</td><td>${hhmm(a.inAt)}${late ? `<br><small class="bad">تأخير ${late} د</small>` : ''}</td><td>${a.outAt ? hhmm(a.outAt) : '<span class="muted">—</span>'}${early ? `<br><small class="bad">مبكر ${early} د</small>` : ''}</td><td>${a.inDist != null ? a.inDist + ' م' : ''}</td><td><button class="btn sm sec" onclick="showPhoto('${a.inPhoto}')">صورة</button></td></tr>`;
+    }).join('');
   }).join('');
   return `<label>التاريخ</label><input type="date" value="${d}" onchange="attDate=this.value;vaultTab('att')">
-  <div class="card"><table><tr><th>الموظف</th><th>الحضور</th><th>الانصراف</th><th>المسافة</th><th></th></tr>${rows || '<tr><td colspan="5" class="muted">لا يوجد موظفو تسويق</td></tr>'}</table></div>
+  <div class="card"><table><tr><th>الموظف</th><th>الفترة</th><th>الحضور</th><th>الانصراف</th><th>المسافة</th><th></th></tr>${rows || '<tr><td colspan="6" class="muted">لا يوجد موظفو تسويق</td></tr>'}</table></div>
   <p class="muted">التوقيت من الخادم ولا يمكن تعديل السجلات أو حذفها.</p>
   <button class="btn" onclick="exportAttendance()">${ic('excel')} تصدير سجل الحضور Excel</button>`;
 }
 window.exportAttendance = () => {
-  const rows = [['التاريخ', 'الموظف', 'بداية الدوام', 'نهاية الدوام', 'الحضور', 'الانصراف', 'المسافة عند الحضور (م)', 'دقة GPS (م)']];
-  (S.attendance || []).slice().sort((a, b) => (a.date < b.date ? -1 : 1)).forEach(a => rows.push([a.date, user(a.userId).name, a.shiftStart, a.shiftEnd, fmtDT(a.inAt), a.outAt ? fmtDT(a.outAt) : '', a.inDist, a.inGps && a.inGps.acc]));
+  const rows = [['التاريخ', 'الموظف', 'الفترة', 'بداية الفترة', 'نهاية الفترة', 'الحضور', 'الانصراف', 'المسافة عند الحضور (م)', 'دقة GPS (م)']];
+  (S.attendance || []).slice().sort((a, b) => (a.date < b.date ? -1 : 1)).forEach(a => rows.push([a.date, user(a.userId).name, (a.shift || 1) === 2 ? 'الثانية' : 'الأولى', a.shiftStart, a.shiftEnd, fmtDT(a.inAt), a.outAt ? fmtDT(a.outAt) : '', a.inDist, a.inGps && a.inGps.acc]));
   const name = `حضور-التسويق-${todayStr()}.csv`, b64 = csvB64(rows);
   if (A) A.saveFile(name, b64, 'text/csv'); else { const x = document.createElement('a'); x.href = 'data:text/csv;base64,' + b64; x.download = name; x.click(); }
 };
