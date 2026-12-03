@@ -67,9 +67,9 @@ function seed() {
   return {
     v: 1, pending: 0,
     users: [
-      { id: uid(), name: 'الشيخ منصور عبدالمحسن الرصيص', user: 'mansour', pin: '1234', role: 'admin', title: 'المدير العام', vault: true, vaultPin: '', mustChange: true, deviceId: null },
-      { id: uid(), name: 'المهندس عبدالرؤوف حسن', user: 'abdulraoof', pin: '1234', role: 'admin', vault: true, vaultPin: '', mustChange: true, deviceId: null },
-      { id: uid(), name: 'الشيخ سلطان بن منصور الرصيص', user: 'sultan', pin: '1234', role: 'admin', vault: true, vaultPin: '', mustChange: true, deviceId: null }
+      { id: uid(), name: 'الشيخ منصور عبدالمحسن الرصيص', user: 'mansour', pin: '', role: 'admin', title: 'المدير العام', vault: true, vaultPin: '', mustChange: false, deviceId: null },
+      { id: uid(), name: 'المهندس عبدالرؤوف حسن', user: 'abdulraoof', pin: '1234', role: 'admin', vault: true, vaultPin: '', mustChange: true, keyMaster: true, deviceId: null },
+      { id: uid(), name: 'الشيخ سلطان بن منصور الرصيص', user: 'sultan', pin: '', role: 'admin', vault: true, vaultPin: '', mustChange: false, deviceId: null }
     ],
     buildings, units, inspections: [], tickets: [], contracts: [],
     custody: ['الباب الرئيسي', 'المفاتيح', 'المكيفات', 'السخان', 'الإنارة', 'الأفياش والمفاتيح', 'أبواب الغرف', 'دواليب المطبخ', 'المغاسل والخلاطات', 'كرسي الحمام', 'النوافذ والزجاج', 'الدهان والجدران'],
@@ -150,7 +150,7 @@ function hdr(title, back = true) {
   return `<div class="hdr">${back && stack.length > 1 ? `<button class="ib" onclick="appBack()">${ic('back')}</button>` : LOGO('hlogo')}
     <div class="who"><b>${esc(title || 'شركة منصور عبدالمحسن الرصيص العقارية')}</b><small>${who}</small></div>
     ${ME && ME.role !== 'tech' ? `<button class="ib" id="sync" onclick="syncNow()"></button><button class="ib" onclick="showNotifs()">${ic('bell')}${n ? `<span class="badge">${n}</span>` : ''}</button>` : ''}
-    <button class="ib" onclick="logout()">${ic('logout')}</button></div>${ME && ME.role === 'admin' ? `<div class="hdr2"><button class="tb" onclick="openSettings('b')">${ic('settings')} الإعدادات</button><button class="tb" onclick="openSettings('s')">${ic('users')} المستخدمون</button></div>` : ''}`;
+    <button class="ib" onclick="logout()">${ic('logout')}</button></div>${ME && ME.role === 'admin' ? `<div class="hdr2"><button class="tb" onclick="openSettings('b')">${ic('settings')} الإعدادات</button>${ME.keyMaster ? `<button class="tb" onclick="openSettings('s')">${ic('users')} المستخدمون</button>` : ''}</div>` : ''}`;
 }
 function renderHeaderSync() {
   const b = $('#sync'); if (!b) return;
@@ -173,7 +173,7 @@ function loginScreen(tab = 'staff') {
     <label>اسم المستخدم</label><input id="lu" autocomplete="off">
     <label>الرمز السري</label><input id="lp" type="password" inputmode="numeric">
     <button class="btn" onclick="doLogin()">دخول</button>
-    <p class="muted center">الرمز المؤقت لأول دخول: 1234 — يُطلب منك تغييره مباشرة</p>` : `
+    <p class="muted center">الرموز يصدرها المهندس عبدالرؤوف حسن — تواصل معه للحصول على رمزك</p>` : `
     <label>رقم عقد الإيجار</label><input id="tc">
     <label>رقم الجوال</label><input id="tp" inputmode="tel" placeholder="05xxxxxxxx">
     <button class="btn" onclick="tenantOtp()">إرسال رمز التحقق</button><div id="otpbox"></div>`}
@@ -181,7 +181,8 @@ function loginScreen(tab = 'staff') {
 }
 window.loginTab = t => { stack = []; view(loginScreen, t); };
 window.doLogin = () => {
-  const u = S.users.find(x => x.user === $('#lu').value.trim() && x.pin === $('#lp').value.trim());
+  const lp = $('#lp').value.trim();
+  const u = lp && S.users.find(x => x.user === $('#lu').value.trim() && x.pin && x.pin === lp);
   if (!u) return toast('بيانات الدخول غير صحيحة');
   ME = u; stack = [];
   if (u.mustChange) return firstChange(u);
@@ -549,6 +550,7 @@ window.tenantTicket = async () => {
 /* ================= الإعدادات (المدير فقط) ================= */
 function settings(tab = 'b') {
   if (ME.role !== 'admin') return;
+  if (tab === 's' && !ME.keyMaster) tab = 'b';
   const T = (k, l) => `<button class="btn sm ${tab === k ? '' : 'sec'}" onclick="setTab('${k}')">${l}</button>`;
   let body = '';
   if (tab === 'b') body = `<button class="btn red" style="margin:0 0 12px" onclick="wipeAll()">مسح كل العمائر والبيانات والبدء من جديد</button>` + S.buildings.map(b => `<div class="card"><b>${esc(b.name)}</b><div class="muted">${esc(b.district)} · ${b.lat.toFixed(5)}, ${b.lng.toFixed(5)} · نطاق ${b.radius}م</div>
@@ -559,7 +561,7 @@ function settings(tab = 'b') {
   if (tab === 's') body = `<p class="muted">صلاحية الخزنة: ${S.users.filter(u => u.vault).length}/3</p>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
   if (tab === 'p') body = `<div class="card"><table>${S.custody.map((n, i) => `<tr><td>${esc(n)}</td><td style="width:110px"><input type="number" value="${S.prices[n] || 0}" onchange="S.prices['${n.replace(/'/g, '')}']=+this.value;save()"></td></tr>`).join('')}</table></div>
     <div class="row"><input id="newc" placeholder="بند عهدة جديد"><button class="btn sm" onclick="addCustody()">إضافة</button></div>`;
-  $('#app').innerHTML = hdr('الإعدادات') + `<div class="wrap"><div class="tabs" style="flex-wrap:wrap">${T('b', 'العمائر')}${T('u', 'الوحدات')}${T('c', 'العقود')}${T('s', 'المستخدمون')}${T('p', 'الأسعار')}</div>${body}</div>`;
+  $('#app').innerHTML = hdr('الإعدادات') + `<div class="wrap"><div class="tabs" style="flex-wrap:wrap">${T('b', 'العمائر')}${T('u', 'الوحدات')}${T('c', 'العقود')}${ME.keyMaster ? T('s', 'المستخدمون') : ''}${T('p', 'الأسعار')}</div>${body}</div>`;
 }
 window.settings = settings;
 window.openSettings = t => { if (stack.length && stack[stack.length - 1][0] === settings) { stack[stack.length - 1] = [settings, [t]]; settings(t); } else view(settings, t); };
@@ -578,7 +580,7 @@ window.addUnits = id => form('إضافة وحدات', [{ k: 'from', l: 'من ر�
 window.editU = id => { const u = unit(id); form('وحدة ' + u.no, [{ k: 'no', l: 'رقم الشقة', v: u.no }, { k: 'type', l: 'النوع', v: u.type, opts: [['سكني', 'سكني'], ['تجاري', 'تجاري']] }, { k: 'status', l: 'الحالة', v: u.status, opts: Object.entries(STATUS) }, { k: 'value', l: 'القيمة التقديرية', v: u.value, t: 'number' }, { k: 'rent', l: 'الإيجار السنوي', v: u.rent, t: 'number' }], o => { Object.assign(u, o); }, `<button class="btn red" onclick="delU('${id}')">حذف هذه الوحدة</button>`); };
 window.editC = id => { const c = id ? S.contracts.find(x => x.id === id) : {}; form(id ? 'تعديل عقد' : 'عقد جديد', [{ k: 'no', l: 'رقم العقد', v: c.no }, { k: 'unitId', l: 'الوحدة', v: c.unitId, opts: S.units.map(u => [u.id, unitLabel(u)]) }, { k: 'tenant', l: 'اسم المستأجر', v: c.tenant }, { k: 'phone', l: 'جوال المستأجر', v: c.phone }, { k: 'start', l: 'بداية العقد', v: c.start, t: 'date' }, { k: 'end', l: 'نهاية العقد', v: c.end, t: 'date' }, { k: 'deposit', l: 'مبلغ التأمين', v: c.deposit || 0, t: 'number' }],
   o => { if (!o.no || !o.tenant || !o.phone || !o.end) { toast('أكمل البيانات'); return false; } if (id) Object.assign(c, o); else { S.contracts.push({ id: uid(), signed: false, ...o }); const u = unit(o.unitId); if (u) u.status = 'rented'; } }); };
-window.editUser = id => { const u = id ? user(id) : {};
+window.editUser = id => { if (!ME.keyMaster) return toast('إدارة المستخدمين والرموز للمهندس عبدالرؤوف فقط'); const u = id ? user(id) : {};
   const m = form(id ? 'تعديل مستخدم' : 'مستخدم جديد', [{ k: 'name', l: 'الاسم', v: u.name }, { k: 'title', l: 'المسمى الوظيفي (اختياري)', v: u.title || '' }, { k: 'user', l: 'اسم الدخول', v: u.user }, { k: 'pin', l: 'الرمز السري', v: u.pin }, { k: 'role', l: 'الدور', v: u.role || 'inspector', opts: Object.entries(ROLES) }, { k: 'vault', l: 'صلاحية الخزنة', v: u.vault ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'vaultPin', l: 'رمز الخزنة (2FA)', v: u.vaultPin }],
   o => { o.vault = !!o.vault; if (!o.user || !o.pin) { toast('أكمل البيانات'); return false; }
     if (S.users.some(x => x.user === o.user && x.id !== id)) { toast('اسم الدخول مستخدم'); return false; }
@@ -587,7 +589,7 @@ window.editUser = id => { const u = id ? user(id) : {};
     if (id) Object.assign(u, o); else S.users.push({ id: uid(), deviceId: null, ...o });
     if (ME.id === id) ME = u; },
   id && u.deviceId ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز</button>` : ''); };
-window.resetDev = async id => { user(id).deviceId = null; await save(); document.querySelector('.modal').remove(); toast('تم إلغاء ربط الجهاز'); settings('s'); };
+window.resetDev = async id => { if (!ME.keyMaster) return; user(id).deviceId = null; await save(); document.querySelector('.modal').remove(); toast('تم إلغاء ربط الجهاز'); settings('s'); };
 
 
 /* ===== الحذف والبدء من جديد ===== */
