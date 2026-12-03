@@ -1,0 +1,564 @@
+/* الرصيص برو — نظام الجرد وإدارة الأملاك
+ * شركة منصور عبدالمحسن الرصيص العقارية
+ * يعمل أوفلاين بالكامل؛ البيانات والصور محفوظة على الجهاز (IndexedDB). */
+'use strict';
+const A = window.Android || null;           // جسر أندرويد (غير موجود عند الفتح في متصفح)
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const fmtDT = d => { d = new Date(d); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+const fmtD = d => d ? fmtDT(d).slice(0, 10) : '—';
+const money = n => (Math.round(n || 0)).toLocaleString('ar-SA') + ' ر.س';
+function toast(m) { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 2600); }
+window.toast = toast;
+
+/* ================= التخزين ================= */
+let db;
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('alrusais', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('photos'); };
+    r.onsuccess = () => { db = r.result; res(); };
+    r.onerror = () => rej(r.error);
+  });
+}
+const tx = (store, mode, fn) => new Promise((res, rej) => { const t = db.transaction(store, mode); const r = fn(t.objectStore(store)); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); });
+const kvGet = k => tx('kv', 'readonly', s => s.get(k));
+const kvSet = (k, v) => tx('kv', 'readwrite', s => s.put(v, k));
+const photoSet = (id, data) => tx('photos', 'readwrite', s => s.put(data, id));
+const photoGet = id => tx('photos', 'readonly', s => s.get(id));
+let S;
+async function save() { S.pending = (S.pending || 0) + 1; await kvSet('state', S); renderHeaderSync(); }
+
+const STEPS = ['باب الشقة برقمها', 'عداد الكهرباء', 'الصالة', 'الغرف', 'المطبخ', 'دورة المياه'];
+const STATUS = { rented: 'مؤجرة', vacant_ready: 'شاغرة جاهزة', vacant_check: 'شاغرة تحتاج مطابقة', maint: 'تحت الصيانة' };
+const ROLES = { admin: 'المدير العام', inspector: 'مراقب جرد', tech: 'فني صيانة' };
+
+function seed() {
+  const b = [
+    { name: 'مجمع النسيم', district: 'النسيم', lat: 24.7310, lng: 46.8250, n: 24 },
+    { name: 'عمارة عبدالله بن عمر', district: 'السويدي', lat: 24.6030, lng: 46.6600, n: 12 },
+    { name: 'مشروع أسامة بن زيد 5', district: 'الملز', lat: 24.6650, lng: 46.7400, n: 12 },
+    { name: 'عمارة الصناعية', district: 'الصناعية', lat: 24.5950, lng: 46.7550, n: 8 }
+  ];
+  const st = ['rented', 'rented', 'rented', 'vacant_ready', 'vacant_check', 'maint'];
+  const buildings = [], units = [];
+  b.forEach(x => {
+    const id = uid(); buildings.push({ id, name: x.name, district: x.district, lat: x.lat, lng: x.lng, radius: 150 });
+    for (let i = 1; i <= x.n; i++) units.push({ id: uid(), bId: id, no: String(100 * Math.ceil(i / 4) + ((i - 1) % 4) + 1), type: x.district === 'الصناعية' ? 'تجاري' : 'سكني', status: st[i % st.length], value: 450000, rent: 30000, lastCheck: null, beforePhotos: null, afterPhotos: null });
+  });
+  return {
+    v: 1, pending: 0,
+    users: [
+      { id: uid(), name: 'المدير العام', user: 'admin', pin: '1234', role: 'admin', vault: true, vaultPin: '9999', deviceId: null },
+      { id: uid(), name: 'مراقب الجرد 1', user: 'm1', pin: '1111', role: 'inspector', vault: false },
+      { id: uid(), name: 'الفني 1', user: 't1', pin: '2222', role: 'tech', vault: false }
+    ],
+    buildings, units, inspections: [], tickets: [], contracts: [],
+    custody: ['الباب الرئيسي', 'المفاتيح', 'المكيفات', 'السخان', 'الإنارة', 'الأفياش والمفاتيح', 'أبواب الغرف', 'دواليب المطبخ', 'المغاسل والخلاطات', 'كرسي الحمام', 'النوافذ والزجاج', 'الدهان والجدران'],
+    prices: { 'الباب الرئيسي': 1200, 'المفاتيح': 150, 'المكيفات': 1800, 'السخان': 650, 'الإنارة': 120, 'الأفياش والمفاتيح': 60, 'أبواب الغرف': 450, 'دواليب المطبخ': 900, 'المغاسل والخلاطات': 350, 'كرسي الحمام': 500, 'النوافذ والزجاج': 300, 'الدهان والجدران': 800 },
+    notifRead: []
+  };
+}
+
+/* ================= الموقع GPS ================= */
+let GPS = null;
+function startGPS() {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.watchPosition(p => { GPS = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; },
+    () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+}
+function getFix() {
+  return new Promise(res => {
+    if (GPS && Date.now() - GPS.t < 15000) return res(GPS);
+    if (!navigator.geolocation) return res(null);
+    navigator.geolocation.getCurrentPosition(p => { GPS = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; res(GPS); },
+      () => res(GPS), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  });
+}
+function dist(a, b) { const R = 6371000, r = x => x * Math.PI / 180; const dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng); const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); }
+
+/* ================= الكاميرا الحية + الختم ================= */
+let camStream = null;
+function liveCamera(title, stampLines) {
+  return new Promise(async (resolve) => {
+    const ov = $('#overlay');
+    ov.innerHTML = `<video autoplay playsinline muted></video><div class="camtop">📷 ${esc(title)}</div>
+      <div class="camui"><div class="muted" style="color:#ddd">التصوير مباشر فقط — الاستيراد من المعرض ممنوع</div>
+      <button class="shut" id="shut"></button><button class="btn sec sm" id="camx" style="margin-top:8px">إلغاء</button></div>`;
+    ov.style.display = 'block';
+    const v = ov.querySelector('video');
+    const close = r => { if (camStream) camStream.getTracks().forEach(t => t.stop()); camStream = null; ov.style.display = 'none'; ov.innerHTML = ''; resolve(r); };
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      v.srcObject = camStream;
+    } catch (e) { toast('تعذر فتح الكاميرا — تأكد من صلاحية الكاميرا'); if (A) A.openSettings(); return close(null); }
+    $('#camx').onclick = () => close(null);
+    $('#shut').onclick = async () => {
+      const fix = await getFix();
+      const w = v.videoWidth, h = v.videoHeight, sc = Math.min(1, 1600 / Math.max(w, h));
+      const c = document.createElement('canvas'); c.width = Math.round(w * sc); c.height = Math.round(h * sc);
+      const g = c.getContext('2d'); g.drawImage(v, 0, 0, c.width, c.height);
+      const lines = [fmtDT(Date.now()), fix ? `GPS: ${fix.lat.toFixed(6)}, ${fix.lng.toFixed(6)} (±${Math.round(fix.acc)}م)` : 'GPS: غير متوفر', ...stampLines];
+      const fs = Math.max(16, Math.round(c.width / 45)), bh = (lines.length + .6) * fs * 1.35;
+      g.fillStyle = 'rgba(11,23,48,.72)'; g.fillRect(0, c.height - bh, c.width, bh);
+      g.fillStyle = '#C9A45C'; g.fillRect(0, c.height - bh, c.width, 3);
+      g.font = `bold ${fs}px Tahoma, sans-serif`; g.fillStyle = '#fff'; g.textAlign = 'right'; g.direction = 'rtl';
+      lines.forEach((l, i) => g.fillText(l, c.width - fs * .6, c.height - bh + fs * 1.35 * (i + 1)));
+      const data = c.toDataURL('image/jpeg', .72);
+      close({ data, gps: fix, at: Date.now() });
+    };
+  });
+}
+async function storePhoto(p) { const id = 'p_' + uid(); await photoSet(id, p.data); return id; }
+
+/* ================= الجلسة والتنقل ================= */
+let ME = null, TENANT = null, stack = [], vaultOpen = false;
+const view = (fn, ...a) => { document.querySelectorAll('.modal').forEach(m => m.remove()); stack.push([fn, a]); Promise.resolve(fn(...a)).then(renderHeaderSync); window.scrollTo(0, 0); };
+window.appBack = () => {
+  if ($('#overlay').style.display === 'block') { $('#camx') && $('#camx').click(); return true; }
+  const m = document.querySelector('.modal'); if (m) { m.remove(); return true; }
+  if (stack.length > 1) { stack.pop(); const [fn, a] = stack[stack.length - 1]; leaveVault(); Promise.resolve(fn(...a)).then(renderHeaderSync); return true; }
+  return false;
+};
+function leaveVault() { if (vaultOpen) { vaultOpen = false; A && A.setSecure(false); } }
+const user = id => S.users.find(u => u.id === id) || { name: '—' };
+const bld = id => S.buildings.find(b => b.id === id) || { name: '—' };
+const unit = id => S.units.find(u => u.id === id);
+const unitLabel = u => u ? `${bld(u.bId).name} — شقة ${u.no}` : '—';
+
+function hdr(title, back = true) {
+  const n = notifications().filter(x => !S.notifRead.includes(x.k)).length;
+  const who = ME ? `${esc(ME.name)}<small> · ${ROLES[ME.role]}</small>` : TENANT ? `${esc(TENANT.tenant)}<small> · مستأجر</small>` : '';
+  return `<div class="hdr">${back && stack.length > 1 ? `<button class="ib" onclick="appBack()">→</button>` : `<div class="logo">ر</div>`}
+    <div class="who"><b>${esc(title || 'شركة منصور عبدالمحسن الرصيص العقارية')}</b><small>${who}</small></div>
+    ${ME && ME.role !== 'tech' ? `<button class="ib" id="sync" onclick="syncNow()"></button><button class="ib" onclick="showNotifs()">🔔${n ? `<span class="badge">${n}</span>` : ''}</button>` : ''}
+    <button class="ib" onclick="logout()">⎋</button></div>`;
+}
+function renderHeaderSync() {
+  const b = $('#sync'); if (!b) return;
+  b.innerHTML = navigator.onLine ? (S.pending ? `☁️ ${S.pending}` : '☁️ ✓') : `📴 ${S.pending || 0}`;
+}
+window.syncNow = async () => {
+  // لا يوجد خادم سحابي مربوط بعد — البيانات محفوظة بأمان على الجهاز.
+  if (!navigator.onLine) return toast(`أوفلاين — ${S.pending || 0} عملية محفوظة محلياً بانتظار الرفع`);
+  toast(`محفوظ على الجهاز (${S.pending || 0} عملية). اربط الخادم السحابي لتفعيل الرفع التلقائي`);
+};
+window.addEventListener('online', renderHeaderSync); window.addEventListener('offline', renderHeaderSync);
+window.logout = () => { leaveVault(); ME = null; TENANT = null; stack = []; view(loginScreen); };
+
+/* ================= الدخول ================= */
+function loginScreen(tab = 'staff') {
+  $('#app').innerHTML = `<div class="login"><div class="logo">ر</div>
+  <h2 class="center">الرصيص برو</h2><p class="center muted">نظام الجرد وإدارة الأملاك — شركة منصور عبدالمحسن الرصيص العقارية</p>
+  <div class="tabs"><button class="btn ${tab === 'staff' ? '' : 'sec'} sm" onclick="loginTab('staff')">دخول الموظفين</button><button class="btn ${tab === 'tenant' ? '' : 'sec'} sm" onclick="loginTab('tenant')">بوابة المستأجر</button></div>
+  ${tab === 'staff' ? `
+    <label>اسم المستخدم</label><input id="lu" autocomplete="off">
+    <label>الرمز السري</label><input id="lp" type="password" inputmode="numeric">
+    <button class="btn" onclick="doLogin()">دخول</button>
+    <p class="muted center">أول دخول: admin / 1234 — غيّره فوراً من الإعدادات</p>` : `
+    <label>رقم عقد الإيجار</label><input id="tc">
+    <label>رقم الجوال</label><input id="tp" inputmode="tel" placeholder="05xxxxxxxx">
+    <button class="btn" onclick="tenantOtp()">إرسال رمز التحقق</button><div id="otpbox"></div>`}
+  </div>`;
+}
+window.loginTab = t => { stack = []; view(loginScreen, t); };
+window.doLogin = () => {
+  const u = S.users.find(x => x.user === $('#lu').value.trim() && x.pin === $('#lp').value.trim());
+  if (!u) return toast('بيانات الدخول غير صحيحة');
+  ME = u; stack = [];
+  view(u.role === 'tech' ? techHome : home);
+  setTimeout(pushAlerts, 800);
+};
+let OTP = null;
+window.tenantOtp = () => {
+  const c = S.contracts.find(x => x.no === $('#tc').value.trim() && x.phone.replace(/\D/g, '').endsWith($('#tp').value.replace(/\D/g, '').slice(-9)) && $('#tp').value.replace(/\D/g, '').length >= 9);
+  if (!c) return toast('لا يوجد عقد مطابق لرقم العقد والجوال');
+  OTP = { code: String(Math.floor(1000 + Math.random() * 9000)), c, t: Date.now() };
+  // ملاحظة: إرسال الرمز فعلياً عبر واتساب/SMS يحتاج خدمة مراسلة مربوطة بالخادم.
+  $('#otpbox').innerHTML = `<div class="card"><div class="muted">وضع تجريبي (بدون خادم رسائل): رمز التحقق هو <b style="color:var(--gold)">${OTP.code}</b></div>
+    <label>رمز التحقق OTP</label><input id="otp" inputmode="numeric"><button class="btn" onclick="tenantLogin()">تأكيد</button></div>`;
+};
+window.tenantLogin = () => {
+  if (!OTP || $('#otp').value.trim() !== OTP.code || Date.now() - OTP.t > 300000) return toast('رمز غير صحيح أو منتهي');
+  TENANT = OTP.c; OTP = null; stack = []; view(tenantHome);
+};
+
+/* ================= الإشعارات الذكية ================= */
+function notifications() {
+  const out = [], now = Date.now(), D = 864e5;
+  S.contracts.forEach(c => { const left = (new Date(c.end) - now) / D; if (left <= 30) out.push({ k: 'c' + c.id + c.end, t: left < 0 ? 'عقد منتهي' : 'عقد ينتهي قريباً', b: `${unitLabel(unit(c.unitId))} — ${c.tenant} — ينتهي ${fmtD(c.end)}` }); });
+  S.units.filter(u => u.status === 'vacant_check').forEach(u => { if (!u.lastCheck || now - u.lastCheck > 7 * D) out.push({ k: 'u' + u.id + (u.lastCheck || 0), t: 'تأخر مطابقة شقة شاغرة', b: unitLabel(u) }); });
+  S.tickets.filter(t => t.status === 'closed' && now - t.closedAt < 7 * D).forEach(t => out.push({ k: 't' + t.id, t: 'اكتملت أعمال صيانة', b: `${unitLabel(unit(t.unitId))} — ${t.title}` }));
+  S.inspections.filter(i => i.status === 'pending').forEach(i => out.push({ k: 'i' + i.id, t: 'مطابقة بانتظار الاعتماد', b: `${unitLabel(unit(i.unitId))} — ${user(i.by).name}` }));
+  return out;
+}
+function pushAlerts() {
+  if (!A || !ME || ME.role === 'tech') return;
+  const fresh = notifications().filter(x => !S.notifRead.includes(x.k));
+  if (fresh.length) A.notify('الرصيص برو', fresh.length === 1 ? `${fresh[0].t}: ${fresh[0].b}` : `لديك ${fresh.length} تنبيهات جديدة: ${fresh.slice(0, 3).map(x => x.t).join('، ')}`);
+}
+window.showNotifs = async () => {
+  const n = notifications();
+  modal(`<h2>🔔 الإشعارات</h2><div class="lst">${n.length ? n.map(x => `<div class="it"><b style="color:${S.notifRead.includes(x.k) ? 'var(--mut)' : 'var(--gold2)'}">${x.t}</b><div class="muted">${esc(x.b)}</div></div>`).join('') : '<p class="muted">لا توجد تنبيهات</p>'}</div>`);
+  n.forEach(x => { if (!S.notifRead.includes(x.k)) S.notifRead.push(x.k); });
+  await kvSet('state', S);
+};
+function modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="sheet">${html}<button class="btn sec" onclick="this.closest('.modal').remove()">إغلاق</button></div>`; m.onclick = e => { if (e.target === m) m.remove(); }; document.body.appendChild(m); return m; }
+
+/* ================= الواجهة الرئيسية ================= */
+function home() {
+  const U = S.units, tot = U.length, ready = U.filter(u => u.status === 'vacant_ready').length, maint = U.filter(u => u.status === 'maint').length, pend = S.inspections.filter(i => i.status === 'pending').length;
+  $('#app').innerHTML = hdr('شركة منصور عبدالمحسن الرصيص العقارية', false) + `<div class="wrap">
+  <div class="kpis">
+    <div class="kpi" onclick="view(unitList,'all')"><div class="n">${tot}</div><div class="l">إجمالي الوحدات</div></div>
+    <div class="kpi" onclick="view(unitList,'vacant_ready')"><div class="n">${ready}</div><div class="l">شقق شاغرة جاهزة · ${tot ? Math.round(ready / tot * 100) : 0}%</div></div>
+    <div class="kpi" onclick="view(unitList,'maint')"><div class="n">${maint}</div><div class="l">تحت الصيانة / التأهيل</div></div>
+    <div class="kpi" onclick="view(pendingList)"><div class="n">${pend}</div><div class="l">مطابقات بانتظار الاعتماد</div></div>
+  </div>
+  <div class="grid">
+    <button class="act" onclick="view(fieldStart)"><span class="ic">📍</span><b>بدء مطابقة ميدانية</b><small>الجرد الإلزامي — العمائر القريبة</small></button>
+    <button class="act gold" onclick="openVault()"><span class="ic">🔐</span><b>خزنة الجرد والأصول</b><small>قفل البصمة — 3 أشخاص فقط</small></button>
+    <button class="act" onclick="view(maintAdmin)"><span class="ic">🛠️</span><b>الصيانة والبلاغات</b><small>أوامر العمل وحالة الإنجاز</small></button>
+    <button class="act" onclick="view(leasing)"><span class="ic">📢</span><b>بوابة التأجير والإعلانات</b><small>الشاغر الجاهز + واتساب</small></button>
+  </div>
+  ${ME.role === 'admin' ? `<button class="btn sec" style="margin-top:14px" onclick="view(settings)">⚙️ الإعدادات: العمائر، الوحدات، العقود، المستخدمون، الأسعار</button>` : ''}
+  </div>`;
+  renderHeaderSync();
+}
+
+function unitList(filter) {
+  const list = S.units.filter(u => filter === 'all' || u.status === filter);
+  const title = filter === 'all' ? 'كل الوحدات' : STATUS[filter];
+  $('#app').innerHTML = hdr(title) + `<div class="wrap">${S.buildings.map(b => {
+    const us = list.filter(u => u.bId === b.id); if (!us.length) return '';
+    return `<h3>${esc(b.name)} <span class="muted">(${esc(b.district)}) · ${us.length}</span></h3><div class="units">${us.map(u => `<button class="u st-${u.status}" onclick="unitInfo('${u.id}')">${esc(u.no)}<small>${STATUS[u.status]}</small></button>`).join('')}</div>`;
+  }).join('') || '<p class="muted">لا توجد وحدات</p>'}</div>`;
+}
+window.unitInfo = id => {
+  const u = unit(id), c = S.contracts.find(x => x.unitId === id), ins = S.inspections.filter(i => i.unitId === id);
+  const t = S.tickets.filter(x => x.unitId === id && x.status !== 'closed');
+  modal(`<h2>${esc(unitLabel(u))}</h2><p><span class="pill st-${u.status}">${STATUS[u.status]}</span> · ${esc(u.type)}</p>
+   <p class="muted">آخر مطابقة: ${u.lastCheck ? fmtDT(u.lastCheck) : 'لم تتم'}<br>عدد المطابقات: ${ins.length}<br>بلاغات مفتوحة: ${t.length}${c ? `<br>المستأجر: ${esc(c.tenant)} — ينتهي ${fmtD(c.end)}` : ''}</p>`);
+};
+
+function pendingList() {
+  const L = S.inspections.filter(i => i.status === 'pending');
+  $('#app').innerHTML = hdr('مطابقات بانتظار الاعتماد') + `<div class="wrap">${L.map(i => `<div class="card"><b>${esc(unitLabel(unit(i.unitId)))}</b>
+    <div class="muted">${esc(user(i.by).name)} · ${fmtDT(i.at)} · النتيجة: ${STATUS[i.result]} · تلفيات: ${money(i.total)}</div>
+    <div class="row" style="margin-top:8px"><button class="btn sm sec" onclick="view(reportView,'${i.id}')">التقرير</button>
+    ${ME.vault ? `<button class="btn sm grn" onclick="approve('${i.id}',true)">اعتماد</button><button class="btn sm red" onclick="approve('${i.id}',false)">رفض</button>` : '<span class="muted">الاعتماد لأصحاب صلاحية الخزنة</span>'}</div></div>`).join('') || '<p class="muted">لا توجد مطابقات معلقة</p>'}</div>`;
+}
+window.approve = async (id, ok) => {
+  if (!ME.vault) return;
+  const i = S.inspections.find(x => x.id === id); i.status = ok ? 'approved' : 'rejected'; i.approvedBy = ME.id; i.approvedAt = Date.now();
+  if (ok) {
+    const u = unit(i.unitId); u.status = i.result; u.lastCheck = i.at;
+    if (i.kind === 'moveout') u.afterPhotos = i.photos; else if (!u.beforePhotos) u.beforePhotos = i.photos;
+    u.approvedPhotos = i.photos;
+  }
+  await save(); toast(ok ? 'تم الاعتماد' : 'تم الرفض'); pendingList();
+};
+
+/* ================= المسار الأول: المطابقة الميدانية ================= */
+async function fieldStart() {
+  $('#app').innerHTML = hdr('بدء مطابقة ميدانية') + `<div class="wrap"><p class="muted">جاري تحديد موقعك عبر GPS…</p></div>`;
+  const fix = await getFix();
+  const L = S.buildings.map(b => ({ b, d: fix ? dist(fix, b) : null })).sort((x, y) => (x.d ?? 1e12) - (y.d ?? 1e12));
+  $('#app').innerHTML = hdr('العمائر القريبة') + `<div class="wrap">
+   ${fix ? `<p class="muted">موقعك: ${fix.lat.toFixed(5)}, ${fix.lng.toFixed(5)} (±${Math.round(fix.acc)}م)</p>` : `<div class="card bad">تعذر تحديد الموقع — فعّل GPS وصلاحية الموقع<button class="btn sec" onclick="Android&&Android.openSettings()">فتح الصلاحيات</button></div>`}
+   ${L.map(({ b, d }) => `<div class="card"><div class="row"><div class="sp"><b>${esc(b.name)}</b><div class="muted">${esc(b.district)} · ${S.units.filter(u => u.bId === b.id).length} وحدة</div></div>
+   <div>${d == null ? '' : d <= b.radius ? `<span class="ok">داخل النطاق</span>` : `<span class="muted">${d > 1000 ? (d / 1000).toFixed(1) + ' كم' : Math.round(d) + ' م'}</span>`}</div></div>
+   <div class="row" style="margin-top:6px"><button class="btn sm" onclick="enterBuilding('${b.id}')">دخول العمارة</button>
+   <a class="btn sm sec" style="text-decoration:none;text-align:center" href="https://maps.google.com/?q=${b.lat},${b.lng}">الخريطة</a></div></div>`).join('')}</div>`;
+}
+window.fieldStart = fieldStart;
+window.enterBuilding = async id => {
+  const b = bld(id), fix = await getFix();
+  if (!fix) return toast('لا يمكن التحقق من موقعك — فعّل GPS');
+  const d = dist(fix, b);
+  if (d > b.radius) return modal(`<h2 class="bad">⛔ مرفوض الدخول</h2><p>أنت خارج النطاق الجغرافي لـ ${esc(b.name)}.<br>المسافة: ${Math.round(d)} م — المسموح: ${b.radius} م.</p>${ME.role === 'admin' ? `<p class="muted">إن كان موقع العمارة المسجل غير دقيق، صححه من الإعدادات ← العمائر ← "موقعي الحالي".</p>` : ''}`);
+  view(buildingTree, id);
+};
+function buildingTree(id) {
+  const b = bld(id), us = S.units.filter(u => u.bId === id);
+  $('#app').innerHTML = hdr(b.name) + `<div class="wrap"><div class="legend"><span><i class="st-rented"></i>مؤجرة</span><span><i class="st-vacant_ready"></i>شاغرة ومطابقة</span><span><i class="st-maint"></i>تحتاج مطابقة / صيانة</span></div>
+  <h3>شجرة الوحدات</h3><div class="units">${us.map(u => `<button class="u st-${u.status}" onclick="view(inspectUnit,'${u.id}')">${esc(u.no)}<small>${STATUS[u.status]}</small></button>`).join('')}</div></div>`;
+}
+window.buildingTree = buildingTree;
+
+let DRAFT = null;
+function inspectUnit(uidd) {
+  const u = unit(uidd);
+  if (!DRAFT || DRAFT.unitId !== uidd) DRAFT = { id: uid(), unitId: uidd, bId: u.bId, kind: 'check', photos: [], thumbs: [], items: S.custody.map(n => ({ name: n, state: 'ok', cost: 0 })), result: u.status === 'rented' ? 'rented' : 'vacant_ready', note: '' };
+  const D = DRAFT, nxt = D.photos.length;
+  const tot = D.items.reduce((s, x) => s + (x.state === 'ok' ? 0 : +x.cost || 0), 0);
+  $('#app').innerHTML = hdr(unitLabel(u)) + `<div class="wrap">
+  <label>نوع الجرد</label><select onchange="DRAFT.kind=this.value"><option value="check" ${D.kind === 'check' ? 'selected' : ''}>مطابقة دورية / استلام</option><option value="moveout" ${D.kind === 'moveout' ? 'selected' : ''}>إخلاء (حساب التلفيات)</option></select>
+  <h3>الصور الإلزامية (${nxt}/6) — بالترتيب</h3>
+  <div class="steps">${STEPS.map((s, i) => `<div class="step ${i === nxt ? 'next' : ''}" ${i === nxt ? `onclick="shoot()"` : ''}>${D.thumbs[i] ? `<img src="${D.thumbs[i]}">` : ''}<span class="lb">${i + 1}. ${s}${i === nxt ? '<br>📷 اضغط للتصوير' : ''}</span></div>`).join('')}</div>
+  ${nxt > 0 ? `<button class="btn sec sm" style="margin-top:8px" onclick="retake()">إعادة آخر صورة</button>` : ''}
+  <h3>بنود العهدة ${D.kind === 'moveout' ? '— حاسبة التلفيات' : ''}</h3>
+  <div class="card"><table>${D.items.map((x, i) => `<tr><td>${esc(x.name)}</td><td style="width:120px"><select onchange="setItem(${i},this.value)">
+   <option value="ok" ${x.state === 'ok' ? 'selected' : ''}>سليم</option><option value="damaged" ${x.state === 'damaged' ? 'selected' : ''}>تالف</option><option value="missing" ${x.state === 'missing' ? 'selected' : ''}>مفقود</option></select></td>
+   <td style="width:90px">${x.state === 'ok' ? '' : `<input type="number" value="${x.cost}" onchange="DRAFT.items[${i}].cost=+this.value;inspectUnit('${uidd}')">`}</td></tr>`).join('')}</table>
+   <div class="row" style="margin-top:8px"><b class="sp">إجمالي التلفيات المقدرة</b><b style="color:var(--gold)">${money(tot)}</b></div></div>
+  <label>نتيجة المطابقة</label><select onchange="DRAFT.result=this.value">${Object.keys(STATUS).map(k => `<option value="${k}" ${D.result === k ? 'selected' : ''}>${STATUS[k]}</option>`).join('')}</select>
+  <label>ملاحظات</label><textarea rows="2" onchange="DRAFT.note=this.value">${esc(D.note)}</textarea>
+  <button class="btn" ${nxt < 6 ? 'disabled' : ''} onclick="submitInspection()">${nxt < 6 ? `أكمل الصور الإلزامية (${6 - nxt} متبقية)` : 'حفظ ورفع للاعتماد'}</button></div>`;
+}
+window.inspectUnit = inspectUnit;
+window.setItem = (i, v) => { const x = DRAFT.items[i]; x.state = v; x.cost = v === 'ok' ? 0 : (S.prices[x.name] || 0); inspectUnit(DRAFT.unitId); };
+window.shoot = async () => {
+  const D = DRAFT, u = unit(D.unitId), i = D.photos.length;
+  const p = await liveCamera(`${i + 1}/6 — ${STEPS[i]}`, [`${bld(u.bId).name} — شقة ${u.no} — ${STEPS[i]}`, `الفاحص: ${ME.name}`]);
+  if (!p) return;
+  D.photos.push(await storePhoto(p)); D.thumbs.push(p.data); D.gps = D.gps || p.gps;
+  inspectUnit(D.unitId);
+};
+window.retake = () => { DRAFT.photos.pop(); DRAFT.thumbs.pop(); inspectUnit(DRAFT.unitId); };
+window.submitInspection = async () => {
+  const D = DRAFT; if (D.photos.length < 6) return;
+  const rec = { id: D.id, unitId: D.unitId, bId: D.bId, kind: D.kind, by: ME.id, at: Date.now(), photos: D.photos, items: D.items.filter(x => x.state !== 'ok'), total: D.items.reduce((s, x) => s + (x.state === 'ok' ? 0 : +x.cost || 0), 0), result: D.result, note: D.note, gps: D.gps, status: 'pending' };
+  S.inspections.push(rec); unit(D.unitId).lastCheck = rec.at; DRAFT = null;
+  await save(); toast('تم الحفظ — بانتظار الاعتماد');
+  stack.pop(); view(reportView, rec.id);
+};
+
+async function reportView(id) {
+  const i = S.inspections.find(x => x.id === id), u = unit(i.unitId), c = S.contracts.find(x => x.unitId === i.unitId);
+  $('#app').innerHTML = hdr('تقرير الجرد') + `<div class="wrap"><div class="card">
+   <h2>تقرير ${i.kind === 'moveout' ? 'إخلاء وتلفيات' : 'جرد ومطابقة'}</h2>
+   <div>شركة منصور عبدالمحسن الرصيص العقارية</div>
+   <div class="muted">${esc(unitLabel(u))} · ${fmtDT(i.at)} · الفاحص: ${esc(user(i.by).name)}${i.gps ? ` · GPS ${i.gps.lat.toFixed(5)}, ${i.gps.lng.toFixed(5)}` : ''}</div>
+   ${c ? `<div class="muted">المستأجر: ${esc(c.tenant)} · عقد ${esc(c.no)} · التأمين: ${money(c.deposit)}</div>` : ''}
+   <div>الحالة: ${i.status === 'pending' ? 'بانتظار الاعتماد' : i.status === 'approved' ? 'معتمد' : 'مرفوض'} · النتيجة: ${STATUS[i.result]}</div>
+   <h3>التلفيات والمفقودات</h3>${i.items.length ? `<table>${i.items.map(x => `<tr><td>${esc(x.name)}</td><td>${x.state === 'missing' ? 'مفقود' : 'تالف'}</td><td>${money(x.cost)}</td></tr>`).join('')}<tr><th colspan="2">الإجمالي</th><th>${money(i.total)}</th></tr>
+   ${c && i.kind === 'moveout' ? `<tr><td colspan="2">المتبقي من التأمين بعد الخصم</td><td>${money((c.deposit || 0) - i.total)}</td></tr>` : ''}</table>` : '<p class="muted">لا توجد تلفيات</p>'}
+   ${i.note ? `<p>ملاحظات: ${esc(i.note)}</p>` : ''}
+   <h3>الصور المختومة</h3><div class="steps" id="rph"></div></div>
+   <button class="btn" onclick="Android?Android.printPdf('تقرير-${esc(u.no)}'):print()">تصدير PDF / طباعة</button></div>`;
+  const box = $('#rph');
+  for (let k = 0; k < i.photos.length; k++) { const d = await photoGet(i.photos[k]); box.insertAdjacentHTML('beforeend', `<div class="step"><img src="${d || ''}"><span class="lb">${STEPS[k] || ''}</span></div>`); }
+}
+window.reportView = reportView;
+
+/* ================= المسار الثاني: الخزنة ================= */
+window.openVault = () => {
+  if (!ME.vault) return modal(`<h2>🔐 الخزنة مقفلة</h2><p>الخزنة متاحة فقط للأشخاص الثلاثة المصرح لهم.</p>`);
+  const dev = A ? A.deviceId() : 'browser';
+  if (ME.deviceId && ME.deviceId !== dev) return modal(`<h2 class="bad">⛔ جهاز غير معتمد</h2><p>حسابك مربوط بجهاز آخر. يمكن للمدير إعادة ربط الجهاز من الإعدادات.</p>`);
+  const step2 = () => {
+    const m = modal(`<h2>🔐 التحقق الثنائي (2FA)</h2><label>رمز الخزنة</label><input id="vp" type="password" inputmode="numeric"><button class="btn" id="vgo">فتح الخزنة</button>`);
+    m.querySelector('#vgo').onclick = async () => {
+      if (m.querySelector('#vp').value !== ME.vaultPin) return toast('رمز الخزنة غير صحيح');
+      m.remove(); if (!ME.deviceId) { ME.deviceId = dev; await save(); toast('تم ربط حسابك بهذا الجهاز'); }
+      view(vault);
+    };
+  };
+  if (A && A.biometricAvailable()) { window.onBiometricResult = (ok, msg) => ok ? step2() : toast(msg || 'فشل التحقق بالبصمة'); A.authenticate('تحقق بالبصمة'); }
+  else if (A) toast('سجّل بصمة في إعدادات الجوال أولاً');
+  else step2(); // للمعاينة في المتصفح فقط
+};
+function vault(tab = 'assets') {
+  vaultOpen = true; A && A.setSecure(true);
+  const T = (k, l) => `<button class="btn sm ${tab === k ? '' : 'sec'}" onclick="vaultTab('${k}')">${l}</button>`;
+  let body = '';
+  if (tab === 'assets') {
+    const tv = S.units.reduce((s, u) => s + (+u.value || 0), 0), tr = S.units.filter(u => u.status === 'rented').reduce((s, u) => s + (+u.rent || 0), 0);
+    body = `<div class="kpis"><div class="kpi"><div class="n" style="font-size:18px">${money(tv)}</div><div class="l">القيمة التقديرية للأصول</div></div><div class="kpi"><div class="n" style="font-size:18px">${money(tr)}</div><div class="l">الإيجار السنوي للمؤجر</div></div></div>
+    ${S.buildings.map(b => { const us = S.units.filter(u => u.bId === b.id); return `<div class="card"><b>${esc(b.name)}</b><div class="muted">${us.length} وحدة · قيمة ${money(us.reduce((s, u) => s + (+u.value || 0), 0))} · مؤجر ${us.filter(u => u.status === 'rented').length}</div></div>`; }).join('')}`;
+  } else if (tab === 'damage') {
+    const L = S.inspections.filter(i => i.total > 0);
+    body = `<table><tr><th>الوحدة</th><th>التاريخ</th><th>الخصم</th><th></th></tr>${L.map(i => `<tr><td>${esc(unitLabel(unit(i.unitId)))}</td><td>${fmtD(i.at)}</td><td>${money(i.total)}</td><td><button class="btn sm sec" onclick="view(reportView,'${i.id}')">عرض</button></td></tr>`).join('')}</table>${L.length ? '' : '<p class="muted">لا يوجد سجل تلفيات</p>'}`;
+  } else if (tab === 'compare') {
+    body = `<label>اختر الوحدة</label><select onchange="compareUnit(this.value)"><option value="">—</option>${S.units.filter(u => S.inspections.some(i => i.unitId === u.id)).map(u => `<option value="${u.id}">${esc(unitLabel(u))}</option>`).join('')}</select><div id="cmp"></div>`;
+  } else {
+    body = `<p class="muted">تقارير الجرد الشاملة للإدارة العليا</p>
+    <button class="btn" onclick="exportExcel()">📊 تصدير Excel شامل</button>
+    <button class="btn sec" onclick="view(fullReport)">📄 تقرير PDF شامل</button>
+    <button class="btn sec" onclick="view(pendingList)">✅ اعتماد المطابقات (${S.inspections.filter(i => i.status === 'pending').length})</button>`;
+  }
+  $('#app').innerHTML = hdr('🔐 خزنة الجرد والأصول') + `<div class="wrap"><div class="tabs">${T('assets', 'الأصول')}${T('damage', 'التلفيات')}${T('compare', 'قبل/بعد')}${T('export', 'التقارير')}</div>${body}</div>`;
+}
+window.vaultTab = t => { stack[stack.length - 1] = [vault, [t]]; vault(t); };
+window.compareUnit = async id => {
+  const box = $('#cmp'); if (!id) return box.innerHTML = '';
+  const L = S.inspections.filter(i => i.unitId === id).sort((a, b) => a.at - b.at);
+  const first = L[0], last = L[L.length - 1];
+  box.innerHTML = `<p class="muted">قبل: ${fmtDT(first.at)} — بعد: ${fmtDT(last.at)}</p><div id="cmpg"></div>`;
+  for (let k = 0; k < 6; k++) {
+    const a = await photoGet(first.photos[k]), b = await photoGet(last.photos[k]);
+    $('#cmpg').insertAdjacentHTML('beforeend', `<h3>${STEPS[k]}</h3><div class="ba"><img src="${a || ''}"><img src="${b || ''}"></div>`);
+  }
+};
+function csvB64(rows) { const csv = '﻿' + rows.map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\r\n'); return btoa(unescape(encodeURIComponent(csv))); }
+window.exportExcel = () => {
+  const rows = [['العمارة', 'الحي', 'الشقة', 'النوع', 'الحالة', 'آخر مطابقة', 'القيمة', 'الإيجار', 'المستأجر', 'رقم العقد', 'نهاية العقد', 'عدد المطابقات', 'إجمالي التلفيات', 'بلاغات مفتوحة']];
+  S.units.forEach(u => { const b = bld(u.bId), c = S.contracts.find(x => x.unitId === u.id), ins = S.inspections.filter(i => i.unitId === u.id);
+    rows.push([b.name, b.district, u.no, u.type, STATUS[u.status], u.lastCheck ? fmtDT(u.lastCheck) : '', u.value, u.rent, c ? c.tenant : '', c ? c.no : '', c ? fmtD(c.end) : '', ins.length, ins.reduce((s, i) => s + i.total, 0), S.tickets.filter(t => t.unitId === u.id && t.status !== 'closed').length]); });
+  const name = `جرد-الرصيص-${fmtD(Date.now())}.csv`, b64 = csvB64(rows);
+  if (A) A.saveFile(name, b64, 'text/csv'); else { const a = document.createElement('a'); a.href = 'data:text/csv;base64,' + b64; a.download = name; a.click(); }
+};
+function fullReport() {
+  vaultOpen = true; A && A.setSecure(true);
+  $('#app').innerHTML = hdr('تقرير الجرد الشامل') + `<div class="wrap"><div class="card"><h2>تقرير الجرد الشامل — ${fmtD(Date.now())}</h2><div>شركة منصور عبدالمحسن الرصيص العقارية</div>
+  ${S.buildings.map(b => { const us = S.units.filter(u => u.bId === b.id); return `<h3>${esc(b.name)} (${esc(b.district)})</h3><table><tr><th>الشقة</th><th>الحالة</th><th>آخر مطابقة</th><th>التلفيات</th></tr>${us.map(u => `<tr><td>${esc(u.no)}</td><td>${STATUS[u.status]}</td><td>${u.lastCheck ? fmtD(u.lastCheck) : '—'}</td><td>${money(S.inspections.filter(i => i.unitId === u.id).reduce((s, i) => s + i.total, 0))}</td></tr>`).join('')}</table>`; }).join('')}</div>
+  <button class="btn" onclick="Android?Android.printPdf('تقرير-الجرد-الشامل'):print()">حفظ PDF</button></div>`;
+}
+window.fullReport = fullReport;
+
+/* ================= المسار الثالث: الصيانة ================= */
+function maintAdmin() {
+  const techs = S.users.filter(u => u.role === 'tech');
+  $('#app').innerHTML = hdr('الصيانة والبلاغات') + `<div class="wrap">
+  <div class="card"><h3 style="margin-top:0">أمر عمل جديد</h3>
+   <label>الوحدة</label><select id="mu">${S.units.map(u => `<option value="${u.id}">${esc(unitLabel(u))}</option>`).join('')}</select>
+   <label>وصف العطل</label><input id="mt"><label>الفني</label><select id="mf">${techs.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>
+   <button class="btn" onclick="newTicket()">إرسال للفني</button></div>
+  ${S.tickets.slice().reverse().map(t => ticketCard(t, true)).join('') || '<p class="muted">لا توجد بلاغات</p>'}</div>`;
+}
+window.maintAdmin = maintAdmin;
+const TST = { open: 'جديد', arrived: 'الفني في الموقع', closed: 'مغلق' };
+function ticketCard(t, admin) {
+  return `<div class="card"><div class="row"><b class="sp">${esc(t.title)}</b><span class="pill ${t.status === 'closed' ? 'st-rented' : t.status === 'arrived' ? 'st-vacant_ready' : 'st-maint'}">${TST[t.status]}</span></div>
+  <div class="muted">${esc(unitLabel(unit(t.unitId)))} · ${fmtDT(t.createdAt)}${t.from === 'tenant' ? ' · من المستأجر' : ''}${admin ? ` · ${esc(user(t.techId).name)}` : ''}</div>
+  ${t.arrivedAt ? `<div class="muted">الوصول: ${fmtDT(t.arrivedAt)}${t.arrivedGps ? ` (${t.arrivedGps.lat.toFixed(5)}, ${t.arrivedGps.lng.toFixed(5)})` : ''}</div>` : ''}
+  ${t.status === 'closed' ? `<div class="muted">أغلق: ${fmtDT(t.closedAt)} · القطع: ${esc(t.parts)}</div>${admin ? `<button class="btn sm sec" style="margin-top:6px" onclick="showPhoto('${t.photo}')">صورة الإصلاح</button>` : ''}` : ''}
+  ${admin && S.users.filter(u => u.role === 'tech').length && t.status === 'open' && !t.techId ? `<select onchange="assign('${t.id}',this.value)"><option>تعيين فني…</option>${S.users.filter(u => u.role === 'tech').map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>` : ''}
+  </div>`;
+}
+window.assign = async (id, tech) => { S.tickets.find(t => t.id === id).techId = tech; await save(); maintAdmin(); };
+window.showPhoto = async id => { const d = await photoGet(id); modal(`<img src="${d || ''}" style="width:100%;border-radius:10px">`); };
+window.newTicket = async () => {
+  const title = $('#mt').value.trim(); if (!title) return toast('اكتب وصف العطل');
+  S.tickets.push({ id: uid(), unitId: $('#mu').value, title, techId: $('#mf').value || null, status: 'open', createdAt: Date.now(), from: 'admin' });
+  const u = unit($('#mu').value); if (u.status !== 'rented') u.status = 'maint';
+  await save(); toast('تم إرسال أمر العمل'); maintAdmin();
+};
+// واجهة الفني المعزولة: لا يرى إلا مهامه
+function techHome() {
+  const L = S.tickets.filter(t => t.techId === ME.id && t.status !== 'closed');
+  $('#app').innerHTML = hdr('قائمة مهامي اليومية', false) + `<div class="wrap">
+  ${L.map(t => `${ticketCard(t, false)}<div class="card" style="margin-top:-6px">
+    ${t.status === 'open' ? `<button class="btn" onclick="arrived('${t.id}')">📍 وصلت الموقع</button>` : `
+     <label>القطع المستبدلة (إلزامي)</label><input id="pp_${t.id}" placeholder="مثال: خلاط مغسلة + ليّ">
+     <button class="btn grn" onclick="closeTicket('${t.id}')">📷 تصوير الإصلاح وإغلاق البلاغ</button>`}</div>`).join('') || '<p class="muted center">لا توجد مهام حالياً 👍</p>'}</div>`;
+}
+window.arrived = async id => {
+  const fix = await getFix(); if (!fix) return toast('فعّل GPS لتسجيل الوصول');
+  const t = S.tickets.find(x => x.id === id), b = bld(unit(t.unitId).bId), d = dist(fix, b);
+  if (d > b.radius) return toast(`أنت خارج موقع العمارة (${Math.round(d)} م)`);
+  t.status = 'arrived'; t.arrivedAt = Date.now(); t.arrivedGps = fix; await save(); techHome();
+};
+window.closeTicket = async id => {
+  const t = S.tickets.find(x => x.id === id), parts = $('#pp_' + id).value.trim();
+  if (!parts) return toast('أدخل القطع المستبدلة أولاً (أو اكتب: لا يوجد)');
+  const p = await liveCamera('صورة مكان الإصلاح', [`${unitLabel(unit(t.unitId))} — ${t.title}`, `الفني: ${ME.name}`]);
+  if (!p) return;
+  t.photo = await storePhoto(p); t.parts = parts; t.status = 'closed'; t.closedAt = Date.now();
+  const u = unit(t.unitId); if (u.status === 'maint' && !S.tickets.some(x => x.unitId === u.id && x.status !== 'closed')) u.status = 'vacant_check';
+  await save(); toast('تم إغلاق البلاغ'); techHome();
+};
+
+/* ================= المسار الرابع: التأجير والمستأجرين ================= */
+async function leasing() {
+  const L = S.units.filter(u => u.status === 'vacant_ready');
+  $('#app').innerHTML = hdr('بوابة التأجير والإعلانات') + `<div class="wrap">${L.map(u => { const b = bld(u.bId); return `<div class="card">
+   <div id="lp_${u.id}" style="height:170px;border-radius:10px;background:#0a1328;display:flex;align-items:center;justify-content:center" class="muted">لا توجد صورة معتمدة</div>
+   <h3>${esc(b.name)} — شقة ${esc(u.no)}</h3><div class="muted">حي ${esc(b.district)} · ${esc(u.type)} · ${money(u.rent)} سنوياً</div>
+   <div class="row" style="margin-top:6px"><button class="btn sm" onclick="shareUnit('${u.id}')">مشاركة واتساب</button>
+   <a class="btn sm sec" style="text-decoration:none" href="https://maps.google.com/?q=${b.lat},${b.lng}">الموقع</a></div></div>`; }).join('') || '<p class="muted">لا توجد شقق شاغرة جاهزة</p>'}</div>`;
+  for (const u of L) { const ph = u.approvedPhotos || u.beforePhotos; if (ph && ph[2]) { const d = await photoGet(ph[2]); if (d) $('#lp_' + u.id).outerHTML = `<img src="${d}" style="width:100%;height:170px;object-fit:cover;border-radius:10px">`; } }
+}
+window.leasing = leasing;
+window.shareUnit = id => {
+  const u = unit(id), b = bld(u.bId);
+  const txt = `🏢 شقة للإيجار — شركة منصور عبدالمحسن الرصيص العقارية\n${b.name} — حي ${b.district}\nشقة رقم ${u.no} (${u.type})\nالإيجار السنوي: ${money(u.rent)}\nجاهزة للسكن ومطابقة حديثاً ✅\n📍 الموقع: https://maps.google.com/?q=${b.lat},${b.lng}`;
+  if (A) A.shareWhatsApp(txt); else location.href = 'https://wa.me/?text=' + encodeURIComponent(txt);
+};
+async function tenantHome() {
+  const c = TENANT, u = unit(c.unitId), ph = u && (u.approvedPhotos || u.beforePhotos);
+  $('#app').innerHTML = hdr(unitLabel(u), false) + `<div class="wrap">
+  <div class="card"><b>عقد رقم ${esc(c.no)}</b><div class="muted">من ${fmtD(c.start)} إلى ${fmtD(c.end)}</div></div>
+  <h3>صور شقتك المعتمدة لحظة الجرد</h3><div class="steps" id="tph">${ph ? '' : '<p class="muted">لم تُعتمد صور بعد</p>'}</div>
+  <h3>إقرار الاستلام الإلكتروني</h3>
+  ${c.signed ? `<div class="card ok">✅ تم التوقيع بتاريخ ${fmtDT(c.signedAt)}</div>` : ph ? `<div class="card"><p>أقر أنا ${esc(c.tenant)} باستلام الشقة بالحالة الموضحة في الصور أعلاه.</p><canvas class="sig" id="sig"></canvas><div class="row"><button class="btn sm sec" onclick="sigClear()">مسح</button><span class="sp"></span></div><button class="btn" onclick="tenantSign()">توقيع واستلام</button></div>` : '<p class="muted">سيتاح التوقيع بعد اعتماد الجرد</p>'}
+  <h3>رفع بلاغ صيانة</h3><div class="card"><input id="tt" placeholder="وصف المشكلة"><button class="btn" onclick="tenantTicket()">إرسال البلاغ</button></div>
+  ${S.tickets.filter(t => t.unitId === c.unitId && t.from === 'tenant').reverse().map(t => ticketCard(t, false)).join('')}</div>`;
+  if (ph) for (let k = 0; k < ph.length; k++) { const d = await photoGet(ph[k]); $('#tph').insertAdjacentHTML('beforeend', `<div class="step" onclick="showPhoto('${ph[k]}')"><img src="${d || ''}"><span class="lb">${STEPS[k]}</span></div>`); }
+  const cv = $('#sig'); if (cv) sigInit(cv);
+}
+let sigCtx, sigDirty = false;
+function sigInit(cv) {
+  cv.width = cv.clientWidth; cv.height = cv.clientHeight; sigCtx = cv.getContext('2d'); sigCtx.lineWidth = 2.5; sigCtx.lineCap = 'round'; sigDirty = false;
+  let on = false; const pos = e => { const r = cv.getBoundingClientRect(), t = e.touches ? e.touches[0] : e; return [t.clientX - r.left, t.clientY - r.top]; };
+  const st = e => { on = true; sigCtx.beginPath(); sigCtx.moveTo(...pos(e)); e.preventDefault(); };
+  const mv = e => { if (!on) return; sigCtx.lineTo(...pos(e)); sigCtx.stroke(); sigDirty = true; e.preventDefault(); };
+  cv.addEventListener('touchstart', st); cv.addEventListener('touchmove', mv); cv.addEventListener('touchend', () => on = false);
+  cv.addEventListener('mousedown', st); cv.addEventListener('mousemove', mv); cv.addEventListener('mouseup', () => on = false);
+}
+window.sigClear = () => { const cv = $('#sig'); sigCtx.clearRect(0, 0, cv.width, cv.height); sigDirty = false; };
+window.tenantSign = async () => {
+  if (!sigDirty) return toast('وقّع في المربع أولاً');
+  const c = S.contracts.find(x => x.id === TENANT.id); c.signed = true; c.signedAt = Date.now(); c.signature = await storePhoto({ data: $('#sig').toDataURL('image/png') });
+  TENANT = c; await save(); toast('تم توقيع إقرار الاستلام'); tenantHome();
+};
+window.tenantTicket = async () => {
+  const t = $('#tt').value.trim(); if (!t) return toast('اكتب وصف المشكلة');
+  const tech = S.users.find(u => u.role === 'tech');
+  S.tickets.push({ id: uid(), unitId: TENANT.unitId, title: t, techId: null, status: 'open', createdAt: Date.now(), from: 'tenant' });
+  await save(); toast('تم رفع البلاغ — سيتواصل معك فريق الصيانة'); tenantHome();
+};
+
+/* ================= الإعدادات (المدير فقط) ================= */
+function settings(tab = 'b') {
+  if (ME.role !== 'admin') return;
+  const T = (k, l) => `<button class="btn sm ${tab === k ? '' : 'sec'}" onclick="setTab('${k}')">${l}</button>`;
+  let body = '';
+  if (tab === 'b') body = S.buildings.map(b => `<div class="card"><b>${esc(b.name)}</b><div class="muted">${esc(b.district)} · ${b.lat.toFixed(5)}, ${b.lng.toFixed(5)} · نطاق ${b.radius}م</div>
+     <div class="row" style="margin-top:6px"><button class="btn sm" onclick="setLoc('${b.id}')">📍 موقعي الحالي</button><button class="btn sm sec" onclick="editB('${b.id}')">تعديل</button><button class="btn sm sec" onclick="addUnits('${b.id}')">+ وحدات</button></div></div>`).join('') +
+    `<button class="btn" onclick="editB()">+ إضافة عمارة</button>`;
+  if (tab === 'u') body = `<div class="units">${S.units.map(u => `<button class="u st-${u.status}" onclick="editU('${u.id}')">${esc(u.no)}<small>${esc(bld(u.bId).name.slice(0, 12))}</small></button>`).join('')}</div>`;
+  if (tab === 'c') body = `<button class="btn" onclick="editC()">+ إدخال عقد جديد</button>` + S.contracts.map(c => `<div class="card" onclick="editC('${c.id}')"><b>عقد ${esc(c.no)} — ${esc(c.tenant)}</b><div class="muted">${esc(unitLabel(unit(c.unitId)))} · ينتهي ${fmtD(c.end)} · ${c.signed ? 'موقّع ✅' : 'غير موقّع'}</div></div>`).join('');
+  if (tab === 's') body = `<p class="muted">صلاحية الخزنة: ${S.users.filter(u => u.vault).length}/3</p>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${ROLES[u.role]}${u.vault ? ' · 🔐 خزنة' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
+  if (tab === 'p') body = `<div class="card"><table>${S.custody.map((n, i) => `<tr><td>${esc(n)}</td><td style="width:110px"><input type="number" value="${S.prices[n] || 0}" onchange="S.prices['${n.replace(/'/g, '')}']=+this.value;save()"></td></tr>`).join('')}</table></div>
+    <div class="row"><input id="newc" placeholder="بند عهدة جديد"><button class="btn sm" onclick="addCustody()">إضافة</button></div>`;
+  $('#app').innerHTML = hdr('الإعدادات') + `<div class="wrap"><div class="tabs" style="flex-wrap:wrap">${T('b', 'العمائر')}${T('u', 'الوحدات')}${T('c', 'العقود')}${T('s', 'المستخدمون')}${T('p', 'الأسعار')}</div>${body}</div>`;
+}
+window.settings = settings;
+window.setTab = t => { stack[stack.length - 1] = [settings, [t]]; settings(t); };
+window.addCustody = async () => { const n = $('#newc').value.trim(); if (!n) return; S.custody.push(n); S.prices[n] = 0; await save(); settings('p'); };
+window.setLoc = async id => { const f = await getFix(); if (!f) return toast('تعذر تحديد الموقع'); const b = bld(id); b.lat = f.lat; b.lng = f.lng; await save(); toast('تم تحديث موقع ' + b.name); settings('b'); };
+function form(title, fields, onSave, extra = '') {
+  const m = modal(`<h2>${title}</h2>${fields.map(f => `<label>${f.l}</label>${f.opts ? `<select id="f_${f.k}">${f.opts.map(o => `<option value="${esc(o[0])}" ${String(o[0]) === String(f.v) ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>` : `<input id="f_${f.k}" type="${f.t || 'text'}" value="${esc(f.v ?? '')}">`}`).join('')}<button class="btn" id="fsave">حفظ</button>${extra}`);
+  m.querySelector('#fsave').onclick = async () => { const o = {}; fields.forEach(f => { const v = m.querySelector('#f_' + f.k).value; o[f.k] = f.t === 'number' ? +v : v; }); if (await onSave(o) !== false) { m.remove(); await save(); settings(stack[stack.length - 1][1][0] || 'b'); } };
+  return m;
+}
+window.editB = id => { const b = id ? bld(id) : {}; form(id ? 'تعديل عمارة' : 'عمارة جديدة', [{ k: 'name', l: 'اسم العمارة', v: b.name }, { k: 'district', l: 'الحي', v: b.district }, { k: 'lat', l: 'خط العرض', v: b.lat, t: 'number' }, { k: 'lng', l: 'خط الطول', v: b.lng, t: 'number' }, { k: 'radius', l: 'النطاق المسموح (متر)', v: b.radius || 150, t: 'number' }],
+  o => { if (!o.name) { toast('أدخل الاسم'); return false; } if (id) Object.assign(b, o); else S.buildings.push({ id: uid(), ...o, lat: o.lat || 24.7136, lng: o.lng || 46.6753 }); }); };
+window.addUnits = id => form('إضافة وحدات', [{ k: 'from', l: 'من رقم', v: 1, t: 'number' }, { k: 'to', l: 'إلى رقم', v: 10, t: 'number' }, { k: 'type', l: 'النوع', v: 'سكني', opts: [['سكني', 'سكني'], ['تجاري', 'تجاري']] }],
+  o => { for (let n = o.from; n <= o.to; n++) S.units.push({ id: uid(), bId: id, no: String(n), type: o.type, status: 'vacant_check', value: 0, rent: 0, lastCheck: null }); toast(`تمت إضافة ${o.to - o.from + 1} وحدة`); });
+window.editU = id => { const u = unit(id); form('وحدة ' + u.no, [{ k: 'no', l: 'رقم الشقة', v: u.no }, { k: 'type', l: 'النوع', v: u.type, opts: [['سكني', 'سكني'], ['تجاري', 'تجاري']] }, { k: 'status', l: 'الحالة', v: u.status, opts: Object.entries(STATUS) }, { k: 'value', l: 'القيمة التقديرية', v: u.value, t: 'number' }, { k: 'rent', l: 'الإيجار السنوي', v: u.rent, t: 'number' }], o => { Object.assign(u, o); }); };
+window.editC = id => { const c = id ? S.contracts.find(x => x.id === id) : {}; form(id ? 'تعديل عقد' : 'عقد جديد', [{ k: 'no', l: 'رقم العقد', v: c.no }, { k: 'unitId', l: 'الوحدة', v: c.unitId, opts: S.units.map(u => [u.id, unitLabel(u)]) }, { k: 'tenant', l: 'اسم المستأجر', v: c.tenant }, { k: 'phone', l: 'جوال المستأجر', v: c.phone }, { k: 'start', l: 'بداية العقد', v: c.start, t: 'date' }, { k: 'end', l: 'نهاية العقد', v: c.end, t: 'date' }, { k: 'deposit', l: 'مبلغ التأمين', v: c.deposit || 0, t: 'number' }],
+  o => { if (!o.no || !o.tenant || !o.phone || !o.end) { toast('أكمل البيانات'); return false; } if (id) Object.assign(c, o); else { S.contracts.push({ id: uid(), signed: false, ...o }); const u = unit(o.unitId); if (u) u.status = 'rented'; } }); };
+window.editUser = id => { const u = id ? user(id) : {};
+  const m = form(id ? 'تعديل مستخدم' : 'مستخدم جديد', [{ k: 'name', l: 'الاسم', v: u.name }, { k: 'user', l: 'اسم الدخول', v: u.user }, { k: 'pin', l: 'الرمز السري', v: u.pin }, { k: 'role', l: 'الدور', v: u.role || 'inspector', opts: Object.entries(ROLES) }, { k: 'vault', l: 'صلاحية الخزنة', v: u.vault ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'vaultPin', l: 'رمز الخزنة (2FA)', v: u.vaultPin }],
+  o => { o.vault = !!o.vault; if (!o.user || !o.pin) { toast('أكمل البيانات'); return false; }
+    if (S.users.some(x => x.user === o.user && x.id !== id)) { toast('اسم الدخول مستخدم'); return false; }
+    if (o.vault && !u.vault && S.users.filter(x => x.vault).length >= 3) { toast('الحد الأقصى للخزنة 3 أشخاص'); return false; }
+    if (o.vault && !o.vaultPin) { toast('حدد رمز الخزنة'); return false; }
+    if (id) Object.assign(u, o); else S.users.push({ id: uid(), deviceId: null, ...o });
+    if (ME.id === id) ME = u; },
+  id && u.deviceId ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز</button>` : ''); };
+window.resetDev = async id => { user(id).deviceId = null; await save(); document.querySelector('.modal').remove(); toast('تم إلغاء ربط الجهاز'); settings('s'); };
+
+/* ================= التشغيل ================= */
+(async () => {
+  await idb();
+  S = await kvGet('state');
+  if (!S) { S = seed(); await kvSet('state', S); }
+  startGPS();
+  view(loginScreen);
+})();
+window.view = view; window.unitList = unitList; window.pendingList = pendingList; window.home = home; window.techHome = techHome; window.vault = vault;

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- أيقونة عمارة ذهبية على خلفية كحلية -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#C9A45C"
+        android:pathData="M38,32h32v46h-32z" />
+    <path android:fillColor="#0B1730"
+        android:pathData="M43,38h7v7h-7zM58,38h7v7h-7zM43,50h7v7h-7zM58,50h7v7h-7zM50,64h8v14h-8z" />
+    <path android:fillColor="#C9A45C"
+        android:pathData="M32,78h44v3h-44z" />
+</vector>
