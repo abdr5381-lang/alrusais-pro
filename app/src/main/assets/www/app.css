@@ -78,3 +78,17 @@ h2 .i{width:22px;height:22px;vertical-align:-4px}
 .login h2{margin-top:4px;letter-spacing:.5px}
 .hdr2{display:flex;gap:8px;padding:8px 14px;background:#0d1b3a;border-bottom:1px solid var(--line)}
 .tb{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;background:var(--navy2);border:1px solid var(--line);color:var(--gold2);border-radius:10px;padding:9px;font-weight:700;font-size:14px}
+
+/* ===== منتقي الموقع على الخريطة ===== */
+#mapov{display:none;position:fixed;inset:0;z-index:60;background:var(--navy);flex-direction:column}
+#mapov.on{display:flex}
+#mapov .mtop{padding:12px 14px;background:#0d1b3a;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+#mapov .mtop b{flex:1;color:var(--gold2)}
+#mapov .mwrap{position:relative;flex:1}
+#mapbox{position:absolute;inset:0;direction:ltr}
+#mapov .pin{position:absolute;left:50%;top:50%;width:34px;height:46px;transform:translate(-50%,-100%);z-index:500;pointer-events:none}
+#mapov .mbot{padding:10px 14px;background:#0d1b3a;border-top:1px solid var(--line);max-height:46vh;overflow:auto}
+#mapov .coords{font-family:monospace;direction:ltr;text-align:center;color:var(--gold2);font-size:15px}
+#mapov .lyr{position:absolute;top:10px;right:10px;z-index:600;display:flex;gap:4px}
+#mapov .lyr button{background:#fff;color:#000;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+#mapov .lyr button.on{background:var(--gold)}

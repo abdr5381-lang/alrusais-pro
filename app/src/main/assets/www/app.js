@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '1.3 — التسويق والحضور';
+const APP_VERSION = '1.4 — الحضور والانصراف + الخريطة';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -127,7 +127,7 @@ async function save() { await kvSet('state', S); renderHeaderSync(); if (CLOUD &
 
 const STEPS = ['باب الشقة برقمها', 'عداد الكهرباء', 'الصالة', 'الغرف', 'المطبخ', 'دورة المياه'];
 const STATUS = { rented: 'مؤجرة', vacant_ready: 'شاغرة جاهزة', vacant_check: 'شاغرة تحتاج مطابقة', maint: 'تحت الصيانة' };
-const ROLES = { admin: 'مدير (صلاحية كاملة)', inspector: 'مراقب جرد', tech: 'فني صيانة', marketing: 'التسويق' };
+const ROLES = { admin: 'مدير (صلاحية كاملة)', inspector: 'مراقب جرد', tech: 'فني صيانة', marketing: 'موظف (حضور وانصراف)' };
 
 /* ================= أيقونات الهوية (خطوط ذهبية بإطار سداسي) ================= */
 const IC = {
@@ -229,6 +229,7 @@ let ME = null, TENANT = null, stack = [], vaultOpen = false;
 const view = (fn, ...a) => { document.querySelectorAll('.modal').forEach(m => m.remove()); stack.push([fn, a]); Promise.resolve(fn(...a)).then(renderHeaderSync); window.scrollTo(0, 0); };
 window.appBack = () => {
   if ($('#overlay').style.display === 'block') { $('#camx') && $('#camx').click(); return true; }
+  if ($('#mapov').classList.contains('on')) { $('#mpx').click(); return true; }
   const m = document.querySelector('.modal'); if (m) { m.remove(); return true; }
   if (stack.length > 1) { stack.pop(); const [fn, a] = stack[stack.length - 1]; leaveVault(); Promise.resolve(fn(...a)).then(renderHeaderSync); return true; }
   return false;
@@ -420,7 +421,7 @@ function home() {
     <button class="act gold" onclick="openVault()">${hexIc('vault', true)}<b>خزنة الجرد والأصول</b><small>قفل البصمة — 3 أشخاص فقط</small></button>
     <button class="act" onclick="view(maintAdmin)">${hexIc('maint')}<b>الصيانة والبلاغات</b><small>أوامر العمل وحالة الإنجاز</small></button>
     <button class="act" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشاغر الجاهز + واتساب</small></button>
-    <button class="act" style="grid-column:span 2;min-height:90px" onclick="view(marketingTeam)">${hexIc('users')}<b>فريق التسويق</b><small>الموظفون، الدوام، مواقع العمل</small></button>
+    <button class="act" style="grid-column:span 2;min-height:90px" onclick="view(marketingTeam)">${hexIc('pending')}<b>الحضور والانصراف</b><small>الموظفون، الدوام، مواقع العمل</small></button>
   </div>
   </div>`;
   renderHeaderSync();
@@ -740,7 +741,7 @@ function settings(tab = 'b') {
   const T = (k, l) => `<button class="btn sm ${tab === k ? '' : 'sec'}" onclick="setTab('${k}')">${l}</button>`;
   let body = '';
   if (tab === 'b') body = `<button class="btn red" style="margin:0 0 12px" onclick="wipeAll()">مسح كل العمائر والبيانات والبدء من جديد</button>` + S.buildings.map(b => `<div class="card"><b>${esc(b.name)}</b><div class="muted">${esc(b.district)} · ${b.lat.toFixed(5)}, ${b.lng.toFixed(5)} · نطاق ${b.radius}م</div>
-     <div class="row" style="margin-top:6px"><button class="btn sm" onclick="setLoc('${b.id}')">${ic('pin')} موقعي الحالي</button><button class="btn sm sec" onclick="editB('${b.id}')">تعديل</button><button class="btn sm sec" onclick="addUnits('${b.id}')">+ وحدات</button><button class="btn sm red" onclick="delB('${b.id}')">حذف</button></div></div>`).join('') +
+     <div class="row" style="margin-top:6px"><button class="btn sm" onclick="pickBuilding('${b.id}')">${ic('pin')} تحديد على الخريطة</button><a class="btn sm sec" style="text-decoration:none" href="${gmapsUrl(b.lat, b.lng)}" target="_blank">جوجل</a><button class="btn sm sec" onclick="editB('${b.id}')">تعديل</button><button class="btn sm sec" onclick="addUnits('${b.id}')">+ وحدات</button><button class="btn sm red" onclick="delB('${b.id}')">حذف</button></div></div>`).join('') +
     `<button class="btn" onclick="editB()">+ إضافة عمارة</button>`;
   if (tab === 'u') body = `<div class="units">${S.units.map(u => `<button class="u st-${u.status}" onclick="editU('${u.id}')">${esc(u.no)}<small>${esc(bld(u.bId).name.slice(0, 12))}</small></button>`).join('')}</div>`;
   if (tab === 'c') body = `<button class="btn" onclick="editC()">+ إدخال عقد جديد</button>` + S.contracts.map(c => `<div class="card" onclick="editC('${c.id}')"><b>عقد ${esc(c.no)} — ${esc(c.tenant)}</b><div class="muted">${esc(unitLabel(unit(c.unitId)))} · ينتهي ${fmtD(c.end)} · ${c.signed ? 'موقّع ✅' : 'غير موقّع'}</div></div>`).join('');
@@ -753,6 +754,7 @@ window.settings = settings;
 window.openSettings = t => { if (stack.length && stack[stack.length - 1][0] === settings) { stack[stack.length - 1] = [settings, [t]]; settings(t); } else view(settings, t); };
 window.setTab = t => { stack[stack.length - 1] = [settings, [t]]; settings(t); };
 window.addCustody = async () => { const n = $('#newc').value.trim(); if (!n) return; S.custody.push(n); S.prices[n] = 0; await save(); settings('p'); };
+window.pickBuilding = async id => { const b = bld(id); const r = await mapPicker({ title: 'موقع ' + b.name, lat: b.lat, lng: b.lng }); if (!r) return; b.lat = r.lat; b.lng = r.lng; await save(); toast('تم حفظ موقع ' + b.name + ' ✅'); settings('b'); };
 window.setLoc = async id => { const f = await getFix(); if (!f) return toast('تعذر تحديد الموقع'); const b = bld(id); b.lat = f.lat; b.lng = f.lng; await save(); toast('تم تحديث موقع ' + b.name); settings('b'); };
 function form(title, fields, onSave, extra = '') {
   const m = modal(`<h2>${title}</h2>${fields.map(f => `<label>${f.l}</label>${f.opts ? `<select id="f_${f.k}">${f.opts.map(o => `<option value="${esc(o[0])}" ${String(o[0]) === String(f.v) ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>` : `<input id="f_${f.k}" type="${f.t || 'text'}" value="${esc(f.v ?? '')}">`}`).join('')}<button class="btn" id="fsave">حفظ</button>${extra}`);
@@ -760,7 +762,7 @@ function form(title, fields, onSave, extra = '') {
   return m;
 }
 window.editB = id => { const b = id ? bld(id) : {}; form(id ? 'تعديل عمارة' : 'عمارة جديدة', [{ k: 'name', l: 'اسم العمارة', v: b.name }, { k: 'district', l: 'الحي', v: b.district }, { k: 'lat', l: 'خط العرض', v: b.lat, t: 'number' }, { k: 'lng', l: 'خط الطول', v: b.lng, t: 'number' }, { k: 'radius', l: 'النطاق المسموح (متر)', v: b.radius || 150, t: 'number' }],
-  o => { if (!o.name) { toast('أدخل الاسم'); return false; } if (id) Object.assign(b, o); else S.buildings.push({ id: uid(), ...o, lat: o.lat || 24.7136, lng: o.lng || 46.6753 }); }); };
+  o => { if (!o.name) { toast('أدخل الاسم'); return false; } if (id) Object.assign(b, o); else S.buildings.push({ id: uid(), ...o, lat: o.lat || 24.7136, lng: o.lng || 46.6753 }); }, `<button class="btn sec" onclick="pickInto('#f_lat','#f_lng','موقع العمارة')">📍 تحديد الموقع على الخريطة</button>`); };
 window.addUnits = id => form('إضافة وحدات', [{ k: 'from', l: 'من رقم', v: 1, t: 'number' }, { k: 'to', l: 'إلى رقم', v: 10, t: 'number' }, { k: 'type', l: 'النوع', v: 'سكني', opts: [['سكني', 'سكني'], ['تجاري', 'تجاري']] }],
   o => { for (let n = o.from; n <= o.to; n++) S.units.push({ id: uid(), bId: id, no: String(n), type: o.type, status: 'vacant_check', value: 0, rent: 0, lastCheck: null }); toast(`تمت إضافة ${o.to - o.from + 1} وحدة`); });
 window.editU = id => { const u = unit(id); form('وحدة ' + u.no, [{ k: 'no', l: 'رقم الشقة', v: u.no }, { k: 'type', l: 'النوع', v: u.type, opts: [['سكني', 'سكني'], ['تجاري', 'تجاري']] }, { k: 'status', l: 'الحالة', v: u.status, opts: Object.entries(STATUS) }, { k: 'value', l: 'القيمة التقديرية', v: u.value, t: 'number' }, { k: 'rent', l: 'الإيجار السنوي', v: u.rent, t: 'number' }], o => { Object.assign(u, o); }, `<button class="btn red" onclick="delU('${id}')">حذف هذه الوحدة</button>`); };
@@ -853,7 +855,71 @@ window.wipeAll = () => {
   });
 };
 
-/* ================= فريق التسويق والحضور ================= */
+
+/* ================= تحديد الموقع على الخريطة (مرتبط بخرائط جوجل) ================= */
+function parseLatLng(t) {
+  t = String(t || '').trim();
+  const pats = [/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /@(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /[?&](?:q|ll|query|center|destination)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i, /^(-?\d{1,2}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)$/];
+  for (const re of pats) { const m = t.match(re); if (m) { const lat = +m[1], lng = +m[2]; if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng }; } }
+  return null;
+}
+const gmapsUrl = (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+let MAP = null;
+function mapPicker(opts) {
+  return new Promise(async resolve => {
+    const ov = $('#mapov');
+    if (!window.L) { toast('الخريطة غير متاحة'); return resolve(null); }
+    ov.innerHTML = `<div class="mtop"><button class="ib" id="mpx">${ic('back')}</button><b>${esc(opts.title || 'تحديد الموقع')}</b></div>
+      <div class="mwrap"><div id="mapbox"></div>
+        <svg class="pin" viewBox="0 0 34 46"><path d="M17 45s15-15.6 15-27A15 15 0 0 0 2 18c0 11.4 15 27 15 27z" fill="#C9A45C" stroke="#0B1730" stroke-width="2"/><circle cx="17" cy="18" r="6" fill="#0B1730"/></svg>
+        <div class="lyr"><button id="ly1" class="on">قمر صناعي</button><button id="ly2">خريطة</button></div></div>
+      <div class="mbot"><div class="coords" id="mpc">—</div><div class="muted center" id="mpa">حرّك الخريطة حتى يكون الدبوس على المكان الصحيح بالضبط</div>
+        <div class="row" style="margin-top:6px"><button class="btn sm sec" id="mpme">📍 موقعي الحالي</button><button class="btn sm sec" id="mpg">فتح في خرائط جوجل</button></div>
+        <label>أو الصق رابطاً أو إحداثيات من خرائط جوجل</label><div class="row"><input id="mpi" placeholder="24.7136, 46.6753" style="direction:ltr;margin:0"><button class="btn sm" id="mpgo">انتقال</button></div>
+        <button class="btn" id="mpsave">حفظ هذا الموقع</button></div>`;
+    ov.classList.add('on');
+    if (MAP) { try { MAP.remove(); } catch (e) {} MAP = null; }
+    MAP = L.map('mapbox', { zoomControl: true, attributionControl: true }).setView([opts.lat || 24.7136, opts.lng || 46.6753], opts.lat ? 19 : 12);
+    const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri' });
+    const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 19, attribution: '© OpenStreetMap' });
+    sat.addTo(MAP);
+    $('#ly1').onclick = () => { MAP.removeLayer(osm); sat.addTo(MAP); $('#ly1').classList.add('on'); $('#ly2').classList.remove('on'); };
+    $('#ly2').onclick = () => { MAP.removeLayer(sat); osm.addTo(MAP); $('#ly2').classList.add('on'); $('#ly1').classList.remove('on'); };
+    let accCircle = null;
+    const upd = () => { const c = MAP.getCenter(); $('#mpc').textContent = `${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`; };
+    MAP.on('move', upd); upd();
+    const goMe = async () => {
+      $('#mpa').textContent = 'جاري تحديد موقعك بدقة…';
+      const f = await freshFix();
+      if (!f) { $('#mpa').textContent = 'تعذّر تحديد الموقع — فعّل GPS'; return; }
+      MAP.setView([f.lat, f.lng], 19);
+      if (accCircle) MAP.removeLayer(accCircle);
+      accCircle = L.circle([f.lat, f.lng], { radius: f.acc, color: '#4aa3ff', weight: 1, fillOpacity: .15 }).addTo(MAP);
+      $('#mpa').textContent = `دقة GPS: ±${Math.round(f.acc)} م — حرّك الخريطة إن لزم حتى يطابق الدبوس المكان`;
+    };
+    const close = v => { ov.classList.remove('on'); try { MAP.remove(); } catch (e) {} MAP = null; ov.innerHTML = ''; resolve(v); };
+    $('#mpx').onclick = () => close(null);
+    $('#mpme').onclick = goMe;
+    $('#mpg').onclick = () => { const c = MAP.getCenter(); window.open(gmapsUrl(c.lat.toFixed(6), c.lng.toFixed(6)), '_blank'); };
+    $('#mpgo').onclick = () => {
+      const v = $('#mpi').value;
+      if (/goo\.gl|maps\.app/.test(v)) return toast('الرابط المختصر لا يُقرأ — في خرائط جوجل اضغط مطولاً على المكان وانسخ الأرقام الظاهرة');
+      const p = parseLatLng(v); if (!p) return toast('لم أتعرف على الإحداثيات — مثال: 24.7136, 46.6753');
+      MAP.setView([p.lat, p.lng], 19);
+    };
+    $('#mpsave').onclick = () => { const c = MAP.getCenter(); close({ lat: +c.lat.toFixed(7), lng: +c.lng.toFixed(7), acc: accCircle ? Math.round(accCircle.getRadius()) : null }); };
+    setTimeout(() => MAP && MAP.invalidateSize(), 200);
+    if (!opts.lat) goMe();
+  });
+}
+window.pickInto = async (latSel, lngSel, title) => {
+  const la = $(latSel), ln = $(lngSel);
+  const cur = la && parseFloat(la.value) ? { lat: parseFloat(la.value), lng: parseFloat(ln.value) } : {};
+  const r = await mapPicker({ title, lat: cur.lat, lng: cur.lng });
+  if (r) { la.value = r.lat; ln.value = r.lng; toast('تم تحديد الموقع — اضغط حفظ'); }
+};
+
+/* ================= الحضور والانصراف ================= */
 const todayStr = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const hhmm = t => { if (!t) return '—'; const d = new Date(t), p = n => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}`; };
 const mins = s => { const m = String(s || '').match(/^(\d{1,2}):(\d{2})/); return m ? (+m[1]) * 60 + (+m[2]) : null; };
@@ -893,8 +959,8 @@ window.setVaultLimit = () => {
 // --- قائمة الفريق (للإدارة) ---
 function marketingTeam() {
   const L = marketers();
-  $('#app').innerHTML = hdr('فريق التسويق') + `<div class="wrap">
-  ${ME.keyMaster ? `<button class="btn" style="margin:0 0 12px" onclick="marketerForm()">+ إضافة موظف تسويق</button>` : `<p class="muted">إضافة الموظفين وتعديل بياناتهم للمهندس عبدالرؤوف فقط.</p>`}
+  $('#app').innerHTML = hdr('الحضور والانصراف') + `<div class="wrap">
+  ${ME.keyMaster ? `<button class="btn" style="margin:0 0 12px" onclick="marketerForm()">+ إضافة موظف</button>` : `<p class="muted">إضافة الموظفين وتعديل بياناتهم للمهندس عبدالرؤوف فقط.</p>`}
   ${L.map(u => { const p = prof(u.id); return `<div class="card" ${ME.keyMaster ? `onclick="marketerForm('${u.id}')"` : ''}>
     <b>${esc(u.name)}</b><div class="muted">${esc(u.user)}${p.phone ? ' · ' + esc(p.phone) : ''}</div>
     <div class="muted">الدوام: ${esc(shiftTxt(p))} · ${p.lat != null ? `موقع العمل: ${esc(p.place || 'محدد')} (نطاق 10م)` : '<span class="bad">لم يُحدَّد موقع العمل</span>'}</div></div>`; }).join('') || '<p class="muted center">لا يوجد موظفون بعد</p>'}
@@ -906,13 +972,13 @@ window.marketerForm = id => {
   if (CLOUD && !navigator.onLine) return toast('يحتاج اتصالاً بالإنترنت');
   const u = id ? user(id) : {}, p = id ? Object.assign({}, DEF_SHIFTS, prof(id)) : Object.assign({}, DEF_SHIFTS);
   if (id && p.shiftStart && !prof(id).s1Start) { p.s1Start = p.shiftStart; p.s1End = p.shiftEnd; }
-  form(id ? 'بيانات موظف التسويق' : 'موظف تسويق جديد', [
+  form(id ? 'بيانات الموظف' : 'موظف جديد', [
     { k: 'name', l: 'الاسم', v: u.name }, { k: 'user', l: 'اسم الدخول (أحرف إنجليزية)', v: u.user },
     { k: 'pin', l: id ? 'رمز سري جديد (اتركه فارغاً لإبقاء الحالي)' : 'الرمز السري (6 خانات على الأقل)', v: '' },
     { k: 'phone', l: 'الجوال', v: p.phone }, { k: 'idNo', l: 'رقم الهوية (اختياري)', v: p.idNo }, { k: 'notes', l: 'ملاحظات', v: p.notes },
     { k: 's1Start', l: 'الفترة الأولى — من', v: p.s1Start, t: 'time' }, { k: 's1End', l: 'الفترة الأولى — إلى', v: p.s1End, t: 'time' },
     { k: 's2Start', l: 'الفترة الثانية — من (امسحها إن لم توجد)', v: p.s2Start, t: 'time' }, { k: 's2End', l: 'الفترة الثانية — إلى', v: p.s2End, t: 'time' },
-    { k: 'place', l: 'اسم موقع العمل', v: p.place }, { k: 'lat', l: 'خط العرض (أو استخدم زر موقعي الحالي)', v: p.lat }, { k: 'lng', l: 'خط الطول', v: p.lng }],
+    { k: 'place', l: 'اسم موقع العمل', v: p.place }, { k: 'lat', l: 'خط العرض (اضغط زر الخريطة بالأسفل)', v: p.lat }, { k: 'lng', l: 'خط الطول', v: p.lng }],
   async o => {
     o.user = String(o.user || '').trim().toLowerCase();
     if (!o.name || !/^[a-z0-9._-]{3,}$/.test(o.user)) { toast('أكمل الاسم واسم الدخول (3 أحرف إنجليزية على الأقل)'); return false; }
@@ -934,7 +1000,7 @@ window.marketerForm = id => {
       lat: String(o.lat).trim() !== '' && !isNaN(parseFloat(o.lat)) ? parseFloat(o.lat) : null, lng: String(o.lng).trim() !== '' && !isNaN(parseFloat(o.lng)) ? parseFloat(o.lng) : null, placeAcc: prof(rec.id).placeAcc };
     const i = S.marketers.findIndex(x => x.id === rec.id); if (i >= 0) S.marketers[i] = pr; else S.marketers.push(pr);
     toast('تم الحفظ ✅');
-  }, id ? `<button class="btn sec" onclick="setWorkHere('${id}')">📍 تعيين موقع العمل من موقعي الحالي</button>${u.deviceId ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز</button>` : ''}` : '');
+  }, `<button class="btn sec" onclick="pickInto('#f_lat','#f_lng','موقع عمل الموظف')">📍 تحديد موقع العمل على الخريطة</button>` + (id && u.deviceId ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز</button>` : ''));
 };
 window.setWorkHere = async id => {
   toast('جاري تحديد موقعك بدقة…');
@@ -970,7 +1036,6 @@ async function marketingHome() {
   <div class="card"><b>${ic('pending')} دوام اليوم — ${todayStr()}</b>
     <div class="muted">موقع العمل: ${p.lat != null ? esc(p.place || 'محدد') + ' — يجب أن تكون ضمن 10 أمتار' : 'لم يُحدَّد بعد — تواصل مع الإدارة'}</div></div>
   ${L.map(card).join('') || '<div class="card bad">لم يُحدَّد دوامك بعد — تواصل مع الإدارة</div>'}
-  <div class="grid"><button class="act" style="grid-column:span 2;min-height:90px" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشقق الجاهزة + مشاركة واتساب</small></button></div>
   <p class="muted center">التسجيل متاح من قبل بداية الفترة بساعة حتى نهايتها، ويُحفظ بتوقيت الخادم ولا يمكن تعديله.</p></div>`;
 }
 window.marketingHome = marketingHome;
@@ -1034,14 +1099,14 @@ function attendanceReport() {
     }).join('');
   }).join('');
   return `<label>التاريخ</label><input type="date" value="${d}" onchange="attDate=this.value;vaultTab('att')">
-  <div class="card"><table><tr><th>الموظف</th><th>الفترة</th><th>الحضور</th><th>الانصراف</th><th>المسافة</th><th></th></tr>${rows || '<tr><td colspan="6" class="muted">لا يوجد موظفو تسويق</td></tr>'}</table></div>
+  <div class="card"><table><tr><th>الموظف</th><th>الفترة</th><th>الحضور</th><th>الانصراف</th><th>المسافة</th><th></th></tr>${rows || '<tr><td colspan="6" class="muted">لا يوجد موظفون</td></tr>'}</table></div>
   <p class="muted">التوقيت من الخادم ولا يمكن تعديل السجلات أو حذفها.</p>
   <button class="btn" onclick="exportAttendance()">${ic('excel')} تصدير سجل الحضور Excel</button>`;
 }
 window.exportAttendance = () => {
   const rows = [['التاريخ', 'الموظف', 'الفترة', 'بداية الفترة', 'نهاية الفترة', 'الحضور', 'الانصراف', 'المسافة عند الحضور (م)', 'دقة GPS (م)']];
   (S.attendance || []).slice().sort((a, b) => (a.date < b.date ? -1 : 1)).forEach(a => rows.push([a.date, user(a.userId).name, (a.shift || 1) === 2 ? 'الثانية' : 'الأولى', a.shiftStart, a.shiftEnd, fmtDT(a.inAt), a.outAt ? fmtDT(a.outAt) : '', a.inDist, a.inGps && a.inGps.acc]));
-  const name = `حضور-التسويق-${todayStr()}.csv`, b64 = csvB64(rows);
+  const name = `الحضور-والانصراف-${todayStr()}.csv`, b64 = csvB64(rows);
   if (A) A.saveFile(name, b64, 'text/csv'); else { const x = document.createElement('a'); x.href = 'data:text/csv;base64,' + b64; x.download = name; x.click(); }
 };
 
