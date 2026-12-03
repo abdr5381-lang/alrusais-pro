@@ -6,7 +6,7 @@
  */
 
 var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance'];
-var GEO_RADIUS = 10; // متر — نطاق الحضور حول موقع العمل
+var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var TOKEN_DAYS = 30;
 var APP_NAME = 'شركة منصور الرصيص';
 
@@ -326,7 +326,7 @@ function attendanceCheck_(x, s) {
     if (!sh.start || !sh.end) return { ok: false, error: 'هذه الفترة غير محددة في دوامك' };
     var nowM = hm_(riyadh_('HH:mm')), st = hm_(sh.start), en = hm_(sh.end);
     if (nowM < st - 30) return { ok: false, error: 'لم يبدأ وقت الحضور بعد (يبدأ قبل ' + sh.start + ' بـ 30 دقيقة)' };
-    if (nowM > en) return { ok: false, error: 'انتهى وقت هذه الفترة (' + sh.end + ')' };
+    if (nowM > st + 5) return { ok: false, error: 'أُقفل الحضور — مسموح حتى 5 دقائق بعد ' + sh.start };
     if (!d.inGps || !d.inPhoto) return { ok: false, error: 'الحضور يحتاج الموقع والصورة' };
     var dist = distM_(d.inGps, { lat: Number(prof.lat), lng: Number(prof.lng) });
     if (dist > GEO_RADIUS) return { ok: false, error: 'أنت خارج موقع العمل (' + Math.round(dist) + ' م)' };

@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '1.6 — إصلاح الموقع + مهلة 30 دقيقة';
+const APP_VERSION = '1.7 — الحضور يُقفل بعد 5 دقائق + نطاق 20 م';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -1084,10 +1084,10 @@ async function marketingHome() {
   const p = prof(ME.id), L = shiftsOf(p);
   const card = sh => {
     const t = myShift(sh.n), st = mins(sh.start), en = mins(sh.end), nm = nowMin();
-    const open = nm >= st - 30 && nm <= en;
+    const open = nm >= st - 30 && nm <= st + 5;
     let status, btn = '';
     if (!t) {
-      status = nm > en ? '<span class="bad">لم يُسجَّل حضور هذه الفترة</span>' : nm < st - 30 ? `<span class="muted">يبدأ التسجيل الساعة ${String(Math.floor((st - 30) / 60)).padStart(2, '0')}:${String((st - 30) % 60).padStart(2, '0')}</span>` : '<span class="bad">لم يُسجَّل الحضور</span>';
+      status = nm > st + 5 ? '<span class="bad">لم يُسجَّل حضور هذه الفترة — أُقفل الحضور</span>' : nm < st - 30 ? `<span class="muted">يبدأ التسجيل الساعة ${String(Math.floor((st - 30) / 60)).padStart(2, '0')}:${String((st - 30) % 60).padStart(2, '0')}</span>` : '<span class="bad">لم يُسجَّل الحضور</span>';
       if (open) btn = `<button class="btn" style="padding:16px;font-size:16px" onclick="checkIn(${sh.n})">${ic('vault')} تسجيل الحضور (بصمة + صورة)</button>`;
     } else if (!t.outAt) {
       status = `<span class="ok">حاضر منذ ${hhmm(t.inAt)}</span>`;
@@ -1097,9 +1097,9 @@ async function marketingHome() {
   };
   $('#app').innerHTML = hdr('شركة منصور الرصيص', false) + `<div class="wrap">
   <div class="card"><b>${ic('pending')} دوام اليوم — ${todayStr()}</b>
-    <div class="muted">موقع العمل: ${p.lat != null ? esc(p.place || 'محدد') + ' — يجب أن تكون ضمن 10 أمتار' : 'لم يُحدَّد بعد — تواصل مع الإدارة'}</div></div>
+    <div class="muted">موقع العمل: ${p.lat != null ? esc(p.place || 'محدد') + ' — يجب أن تكون ضمن 20 متراً' : 'لم يُحدَّد بعد — تواصل مع الإدارة'}</div></div>
   ${L.map(card).join('') || '<div class="card bad">لم يُحدَّد دوامك بعد — تواصل مع الإدارة</div>'}
-  <p class="muted center">الحضور متاح قبل بداية الفترة بـ 30 دقيقة، والانصراف متاح حتى 30 دقيقة بعد نهايتها. يُحفظ بتوقيت الخادم ولا يمكن تعديله.</p></div>`;
+  <p class="muted center">الحضور متاح من قبل بداية الفترة بـ 30 دقيقة حتى 5 دقائق بعد بدايتها، والانصراف متاح حتى 30 دقيقة بعد نهايتها. يُحفظ بتوقيت الخادم ولا يمكن تعديله.</p></div>`;
 }
 window.marketingHome = marketingHome;
 async function attendanceGuard() {
@@ -1123,7 +1123,7 @@ window.checkIn = async (n = 1) => {
   toast('جاري التحقق من موقعك…');
   const f = await fP; if (!f) return;
   const d = dist(f, { lat: +p.lat, lng: +p.lng });
-  if (d > 10) return modal(`<h2 class="bad">⛔ خارج موقع العمل</h2><p>المسافة عن موقع العمل: <b>${Math.round(d)} م</b> — المسموح 10 م فقط.<br>دقة GPS الحالية: ±${Math.round(f.acc)} م</p>`);
+  if (d > 20) return modal(`<h2 class="bad">⛔ خارج موقع العمل</h2><p>المسافة عن موقع العمل: <b>${Math.round(d)} م</b> — المسموح 20 م فقط.<br>دقة GPS الحالية: ±${Math.round(f.acc)} م</p>`);
   toast('جاري تسجيل الحضور…');
   const pid = await storePhoto(ph);
   const up = await api('upPhoto', { id: pid, data: ph.data });
