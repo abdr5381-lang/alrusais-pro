@@ -1,4 +1,4 @@
-/* شركة الرصيص جرد — نظام الجرد وإدارة الأملاك
+/* شركة منصور الرصيص — نظام الجرد وإدارة الأملاك
  * شركة منصور عبدالمحسن الرصيص العقارية
  * يعمل أوفلاين بالكامل؛ البيانات والصور محفوظة على الجهاز (IndexedDB). */
 'use strict';
@@ -177,7 +177,7 @@ window.logout = () => { leaveVault(); ME = null; TENANT = null; stack = []; view
 /* ================= الدخول ================= */
 function loginScreen(tab = 'staff') {
   $('#app').innerHTML = `<div class="login">${LOGO('blogo')}
-  <h2 class="center">شركة الرصيص جرد</h2><p class="center muted">نظام الجرد وإدارة الأملاك — شركة منصور عبدالمحسن الرصيص العقارية</p>
+  <h2 class="center">شركة منصور الرصيص</h2><p class="center muted">نظام الجرد وإدارة الأملاك — شركة منصور عبدالمحسن الرصيص العقارية</p>
   <div class="tabs"><button class="btn ${tab === 'staff' ? '' : 'sec'} sm" onclick="loginTab('staff')">دخول الموظفين</button><button class="btn ${tab === 'tenant' ? '' : 'sec'} sm" onclick="loginTab('tenant')">بوابة المستأجر</button></div>
   ${tab === 'staff' ? `
     <label>اسم المستخدم</label><input id="lu" autocomplete="off">
@@ -223,7 +223,7 @@ function notifications() {
 function pushAlerts() {
   if (!A || !ME || ME.role === 'tech') return;
   const fresh = notifications().filter(x => !S.notifRead.includes(x.k));
-  if (fresh.length) A.notify('شركة الرصيص جرد', fresh.length === 1 ? `${fresh[0].t}: ${fresh[0].b}` : `لديك ${fresh.length} تنبيهات جديدة: ${fresh.slice(0, 3).map(x => x.t).join('، ')}`);
+  if (fresh.length) A.notify('شركة منصور الرصيص', fresh.length === 1 ? `${fresh[0].t}: ${fresh[0].b}` : `لديك ${fresh.length} تنبيهات جديدة: ${fresh.slice(0, 3).map(x => x.t).join('، ')}`);
 }
 window.showNotifs = async () => {
   const n = notifications();
@@ -236,7 +236,7 @@ function modal(html) { const m = document.createElement('div'); m.className = 'm
 /* ================= الواجهة الرئيسية ================= */
 function home() {
   const U = S.units, tot = U.length, ready = U.filter(u => u.status === 'vacant_ready').length, maint = U.filter(u => u.status === 'maint').length, pend = S.inspections.filter(i => i.status === 'pending').length;
-  $('#app').innerHTML = hdr('شركة الرصيص جرد', false) + `<div class="wrap">
+  $('#app').innerHTML = hdr('شركة منصور الرصيص', false) + `<div class="wrap">
   <div class="kpis">
     <div class="kpi" onclick="view(unitList,'all')">${ic('units','kic')}<div class="n">${tot}</div><div class="l">إجمالي الوحدات</div></div>
     <div class="kpi" onclick="view(unitList,'vacant_ready')">${ic('ready','kic')}<div class="n">${ready}</div><div class="l">شقق شاغرة جاهزة · ${tot ? Math.round(ready / tot * 100) : 0}%</div></div>
@@ -543,8 +543,8 @@ function settings(tab = 'b') {
   if (ME.role !== 'admin') return;
   const T = (k, l) => `<button class="btn sm ${tab === k ? '' : 'sec'}" onclick="setTab('${k}')">${l}</button>`;
   let body = '';
-  if (tab === 'b') body = S.buildings.map(b => `<div class="card"><b>${esc(b.name)}</b><div class="muted">${esc(b.district)} · ${b.lat.toFixed(5)}, ${b.lng.toFixed(5)} · نطاق ${b.radius}م</div>
-     <div class="row" style="margin-top:6px"><button class="btn sm" onclick="setLoc('${b.id}')">${ic('pin')} موقعي الحالي</button><button class="btn sm sec" onclick="editB('${b.id}')">تعديل</button><button class="btn sm sec" onclick="addUnits('${b.id}')">+ وحدات</button></div></div>`).join('') +
+  if (tab === 'b') body = `<button class="btn red" style="margin:0 0 12px" onclick="wipeAll()">مسح كل العمائر والبيانات والبدء من جديد</button>` + S.buildings.map(b => `<div class="card"><b>${esc(b.name)}</b><div class="muted">${esc(b.district)} · ${b.lat.toFixed(5)}, ${b.lng.toFixed(5)} · نطاق ${b.radius}م</div>
+     <div class="row" style="margin-top:6px"><button class="btn sm" onclick="setLoc('${b.id}')">${ic('pin')} موقعي الحالي</button><button class="btn sm sec" onclick="editB('${b.id}')">تعديل</button><button class="btn sm sec" onclick="addUnits('${b.id}')">+ وحدات</button><button class="btn sm red" onclick="delB('${b.id}')">حذف</button></div></div>`).join('') +
     `<button class="btn" onclick="editB()">+ إضافة عمارة</button>`;
   if (tab === 'u') body = `<div class="units">${S.units.map(u => `<button class="u st-${u.status}" onclick="editU('${u.id}')">${esc(u.no)}<small>${esc(bld(u.bId).name.slice(0, 12))}</small></button>`).join('')}</div>`;
   if (tab === 'c') body = `<button class="btn" onclick="editC()">+ إدخال عقد جديد</button>` + S.contracts.map(c => `<div class="card" onclick="editC('${c.id}')"><b>عقد ${esc(c.no)} — ${esc(c.tenant)}</b><div class="muted">${esc(unitLabel(unit(c.unitId)))} · ينتهي ${fmtD(c.end)} · ${c.signed ? 'موقّع ✅' : 'غير موقّع'}</div></div>`).join('');
@@ -566,7 +566,7 @@ window.editB = id => { const b = id ? bld(id) : {}; form(id ? 'تعديل عما
   o => { if (!o.name) { toast('أدخل الاسم'); return false; } if (id) Object.assign(b, o); else S.buildings.push({ id: uid(), ...o, lat: o.lat || 24.7136, lng: o.lng || 46.6753 }); }); };
 window.addUnits = id => form('إضافة وحدات', [{ k: 'from', l: 'من رقم', v: 1, t: 'number' }, { k: 'to', l: 'إلى رقم', v: 10, t: 'number' }, { k: 'type', l: 'النوع', v: 'سكني', opts: [['سكني', 'سكني'], ['تجاري', 'تجاري']] }],
   o => { for (let n = o.from; n <= o.to; n++) S.units.push({ id: uid(), bId: id, no: String(n), type: o.type, status: 'vacant_check', value: 0, rent: 0, lastCheck: null }); toast(`تمت إضافة ${o.to - o.from + 1} وحدة`); });
-window.editU = id => { const u = unit(id); form('وحدة ' + u.no, [{ k: 'no', l: 'رقم الشقة', v: u.no }, { k: 'type', l: 'النوع', v: u.type, opts: [['سكني', 'سكني'], ['تجاري', 'تجاري']] }, { k: 'status', l: 'الحالة', v: u.status, opts: Object.entries(STATUS) }, { k: 'value', l: 'القيمة التقديرية', v: u.value, t: 'number' }, { k: 'rent', l: 'الإيجار السنوي', v: u.rent, t: 'number' }], o => { Object.assign(u, o); }); };
+window.editU = id => { const u = unit(id); form('وحدة ' + u.no, [{ k: 'no', l: 'رقم الشقة', v: u.no }, { k: 'type', l: 'النوع', v: u.type, opts: [['سكني', 'سكني'], ['تجاري', 'تجاري']] }, { k: 'status', l: 'الحالة', v: u.status, opts: Object.entries(STATUS) }, { k: 'value', l: 'القيمة التقديرية', v: u.value, t: 'number' }, { k: 'rent', l: 'الإيجار السنوي', v: u.rent, t: 'number' }], o => { Object.assign(u, o); }, `<button class="btn red" onclick="delU('${id}')">حذف هذه الوحدة</button>`); };
 window.editC = id => { const c = id ? S.contracts.find(x => x.id === id) : {}; form(id ? 'تعديل عقد' : 'عقد جديد', [{ k: 'no', l: 'رقم العقد', v: c.no }, { k: 'unitId', l: 'الوحدة', v: c.unitId, opts: S.units.map(u => [u.id, unitLabel(u)]) }, { k: 'tenant', l: 'اسم المستأجر', v: c.tenant }, { k: 'phone', l: 'جوال المستأجر', v: c.phone }, { k: 'start', l: 'بداية العقد', v: c.start, t: 'date' }, { k: 'end', l: 'نهاية العقد', v: c.end, t: 'date' }, { k: 'deposit', l: 'مبلغ التأمين', v: c.deposit || 0, t: 'number' }],
   o => { if (!o.no || !o.tenant || !o.phone || !o.end) { toast('أكمل البيانات'); return false; } if (id) Object.assign(c, o); else { S.contracts.push({ id: uid(), signed: false, ...o }); const u = unit(o.unitId); if (u) u.status = 'rented'; } }); };
 window.editUser = id => { const u = id ? user(id) : {};
@@ -579,6 +579,50 @@ window.editUser = id => { const u = id ? user(id) : {};
     if (ME.id === id) ME = u; },
   id && u.deviceId ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز</button>` : ''); };
 window.resetDev = async id => { user(id).deviceId = null; await save(); document.querySelector('.modal').remove(); toast('تم إلغاء ربط الجهاز'); settings('s'); };
+
+
+/* ===== الحذف والبدء من جديد ===== */
+function confirmBox(title, msg, word, onYes) {
+  const m = modal(`<h2 class="bad">${title}</h2><p>${msg}</p>${word ? `<label>للتأكيد اكتب: <b style="color:var(--gold)">${word}</b></label><input id="cfw" autocomplete="off">` : ''}<button class="btn red" id="cfy">تأكيد الحذف</button>`);
+  m.querySelector('#cfy').onclick = async () => {
+    if (word && m.querySelector('#cfw').value.trim() !== word) return toast('اكتب كلمة التأكيد كما هي');
+    m.remove(); await onYes();
+  };
+}
+async function dropUnitData(ids) {
+  const set = new Set(ids);
+  const photos = [];
+  S.inspections.filter(i => set.has(i.unitId)).forEach(i => photos.push(...i.photos));
+  S.tickets.filter(t => set.has(t.unitId) && t.photo).forEach(t => photos.push(t.photo));
+  S.contracts.filter(c => set.has(c.unitId) && c.signature).forEach(c => photos.push(c.signature));
+  S.inspections = S.inspections.filter(i => !set.has(i.unitId));
+  S.tickets = S.tickets.filter(t => !set.has(t.unitId));
+  S.contracts = S.contracts.filter(c => !set.has(c.unitId));
+  S.units = S.units.filter(u => !set.has(u.id));
+  for (const ph of photos) { try { await tx('photos', 'readwrite', st => st.delete(ph)); } catch (e) {} }
+}
+window.delB = id => {
+  const b = bld(id), n = S.units.filter(u => u.bId === id).length;
+  confirmBox('حذف عمارة', `سيتم حذف <b>${esc(b.name)}</b> مع ${n} وحدة وكل الجرد والصور والعقود والبلاغات المرتبطة بها. لا يمكن التراجع.`, 'حذف', async () => {
+    await dropUnitData(S.units.filter(u => u.bId === id).map(u => u.id));
+    S.buildings = S.buildings.filter(x => x.id !== id);
+    await save(); toast('تم حذف العمارة'); settings('b');
+  });
+};
+window.delU = id => {
+  const u = unit(id);
+  document.querySelectorAll('.modal').forEach(m => m.remove());
+  confirmBox('حذف وحدة', `سيتم حذف ${esc(unitLabel(u))} مع جردها وصورها وعقدها وبلاغاتها.`, '', async () => {
+    await dropUnitData([id]); await save(); toast('تم حذف الوحدة'); settings('u');
+  });
+};
+window.wipeAll = () => {
+  confirmBox('البدء من جديد', 'سيتم حذف <b>كل العمائر والوحدات والجرد والصور والعقود والبلاغات</b>.<br>يبقى المستخدمون وكلمات السر وقائمة الأسعار كما هي. لا يمكن التراجع.', 'مسح', async () => {
+    S.buildings = []; S.units = []; S.inspections = []; S.tickets = []; S.contracts = []; S.notifRead = []; S.pending = 0;
+    await tx('photos', 'readwrite', st => st.clear());
+    await kvSet('state', S); toast('تم المسح — أضف عمائرك الآن'); settings('b');
+  });
+};
 
 /* ================= التشغيل ================= */
 (async () => {
