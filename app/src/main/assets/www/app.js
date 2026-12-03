@@ -30,6 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
+const APP_VERSION = '1.3 — التسويق والحضور';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -272,7 +273,8 @@ function loginScreen(tab = 'staff') {
     <label>اسم المستخدم</label><input id="lu" autocomplete="off">
     <label>الرمز السري (أحرف أو أرقام)</label><input id="lp" type="password" autocomplete="off">
     <button class="btn" onclick="doLogin()">دخول</button>
-    <p class="muted center">الرموز يصدرها المهندس عبدالرؤوف حسن — تواصل معه للحصول على رمزك</p>` : `
+    <p class="muted center">الرموز يصدرها المهندس عبدالرؤوف حسن — تواصل معه للحصول على رمزك</p>
+    <p class="muted center" style="opacity:.6">الإصدار ${APP_VERSION}</p>` : `
     <label>رقم عقد الإيجار</label><input id="tc">
     <label>رقم الجوال</label><input id="tp" inputmode="tel" placeholder="05xxxxxxxx">
     <button class="btn" onclick="${CLOUD ? 'tenantCloud()' : 'tenantOtp()'}">${CLOUD ? 'دخول' : 'إرسال رمز التحقق'}</button><div id="otpbox"></div>`}
