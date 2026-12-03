@@ -48,6 +48,7 @@ import java.util.concurrent.Executor;
 public class MainActivity extends AppCompatActivity {
 
     private static final int REQ_PERMS = 100;
+    private static final int REQ_CAM = 101;
     private static final String CHANNEL_ID = "alrusais_alerts";
     private static final String START_URL = "https://appassets.androidplatform.net/assets/www/index.html";
 
@@ -102,11 +103,12 @@ public class MainActivity extends AppCompatActivity {
             public void onPermissionRequest(final PermissionRequest request) {
                 runOnUiThread(() -> {
                     if (hasPerm(Manifest.permission.CAMERA)) {
-                        request.grant(request.getResources());
+                        grantVideo(request);
                     } else {
+                        if (pendingWebPermission != null) pendingWebPermission.deny();
                         pendingWebPermission = request;
                         ActivityCompat.requestPermissions(MainActivity.this,
-                                new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, REQ_PERMS);
+                                new String[]{Manifest.permission.CAMERA}, REQ_CAM);
                     }
                 });
             }
@@ -150,6 +152,15 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void grantVideo(PermissionRequest request) {
+        List<String> ok = new ArrayList<>();
+        for (String r : request.getResources()) {
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) ok.add(r);
+            else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && hasPerm(Manifest.permission.RECORD_AUDIO)) ok.add(r);
+        }
+        if (ok.isEmpty()) request.deny(); else request.grant(ok.toArray(new String[0]));
+    }
+
     private boolean hasPerm(String p) {
         return ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED;
     }
@@ -158,9 +169,12 @@ public class MainActivity extends AppCompatActivity {
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (pendingWebPermission != null) {
-            if (hasPerm(Manifest.permission.CAMERA)) pendingWebPermission.grant(pendingWebPermission.getResources());
-            else pendingWebPermission.deny();
-            pendingWebPermission = null;
+            if (hasPerm(Manifest.permission.CAMERA)) { grantVideo(pendingWebPermission); pendingWebPermission = null; }
+            else if (requestCode == REQ_CAM || grantResults.length > 0) { pendingWebPermission.deny(); pendingWebPermission = null; }
+            else {
+                // طلب أُلغي بسبب طلب آخر متزامن — نعيد طلب الكاميرا
+                ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, REQ_CAM);
+            }
         }
         if (pendingGeoCallback != null) {
             pendingGeoCallback.invoke(pendingGeoOrigin, hasPerm(Manifest.permission.ACCESS_FINE_LOCATION), true);

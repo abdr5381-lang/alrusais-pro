@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '1.4 — الحضور والانصراف + الخريطة';
+const APP_VERSION = '1.5 — الكاميرا تفتح فوراً';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -192,22 +192,58 @@ function dist(a, b) { const R = 6371000, r = x => x * Math.PI / 180; const dLa =
 
 /* ================= الكاميرا الحية + الختم ================= */
 let camStream = null;
+async function openCamStream(facing) {
+  // نجرّب عدة إعدادات حتى تفتح الكاميرا على أي جهاز
+  const tries = [
+    { video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false },
+    { video: { facingMode: facing }, audio: false },
+    { video: true, audio: false }
+  ];
+  let err = null;
+  for (const c of tries) {
+    try { return await navigator.mediaDevices.getUserMedia(c); }
+    catch (e) { err = e; if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) break; }
+  }
+  throw err || new Error('no camera');
+}
 function liveCamera(title, stampLines, facing = 'environment') {
-  return new Promise(async (resolve) => {
+  return new Promise((resolve) => {
     const ov = $('#overlay');
     ov.innerHTML = `<video autoplay playsinline muted></video><div class="camtop">📷 ${esc(title)}</div>
+      <div class="camwait" id="camwait">جاري فتح الكاميرا…</div>
       <div class="camui"><div class="muted" style="color:#ddd">التصوير مباشر فقط — الاستيراد من المعرض ممنوع</div>
-      <button class="shut" id="shut"></button><button class="btn sec sm" id="camx" style="margin-top:8px">إلغاء</button></div>`;
+      <button class="shut" id="shut" disabled></button><button class="btn sec sm" id="camx" style="margin-top:8px">إلغاء</button></div>`;
     ov.style.display = 'block';
     const v = ov.querySelector('video');
-    const close = r => { if (camStream) camStream.getTracks().forEach(t => t.stop()); camStream = null; ov.style.display = 'none'; ov.innerHTML = ''; resolve(r); };
-    try {
-      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-      v.srcObject = camStream;
-    } catch (e) { toast('تعذر فتح الكاميرا — تأكد من صلاحية الكاميرا'); if (A) A.openSettings(); return close(null); }
+    let closed = false;
+    const close = r => { if (closed) return; closed = true; if (camStream) camStream.getTracks().forEach(t => t.stop()); camStream = null; ov.style.display = 'none'; ov.innerHTML = ''; resolve(r); };
     $('#camx').onclick = () => close(null);
+    const fixP = getFix(); // الموقع يُقرأ بالتوازي ولا يؤخر فتح الكاميرا
+    const start = async () => {
+      const w = $('#camwait'); if (w) w.textContent = 'جاري فتح الكاميرا…';
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('unsupported');
+        camStream = await openCamStream(facing);
+        if (closed) { camStream.getTracks().forEach(t => t.stop()); camStream = null; return; }
+        v.srcObject = camStream;
+        try { await v.play(); } catch (e) {}
+        const ww = $('#camwait'); if (ww) ww.remove();
+        $('#shut').disabled = false;
+      } catch (e) {
+        const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+        const ww = $('#camwait'); if (!ww) return;
+        ww.innerHTML = `<div style="margin-bottom:12px">${denied ? 'صلاحية الكاميرا غير مفعّلة للتطبيق' : 'تعذّر فتح الكاميرا'}</div>
+          <button class="btn sm" id="camretry">إعادة المحاولة</button>${A ? ' <button class="btn sec sm" id="camset">فتح الإعدادات</button>' : ''}
+          ${denied && A ? '<div class="muted" style="color:#ddd;margin-top:10px">الإعدادات ← الأذونات ← الكاميرا ← السماح</div>' : ''}`;
+        $('#camretry').onclick = start;
+        if ($('#camset')) $('#camset').onclick = () => A.openSettings();
+      }
+    };
+    start();
     $('#shut').onclick = async () => {
-      const fix = await getFix();
+      if (!v.videoWidth) return;
+      $('#shut').disabled = true;
+      const fix = await Promise.race([fixP, new Promise(r => setTimeout(() => r(GPS && Date.now() - GPS.t < 60000 ? GPS : null), 2500))]);
       const w = v.videoWidth, h = v.videoHeight, sc = Math.min(1, 1600 / Math.max(w, h));
       const c = document.createElement('canvas'); c.width = Math.round(w * sc); c.height = Math.round(h * sc);
       const g = c.getContext('2d'); g.drawImage(v, 0, 0, c.width, c.height);
@@ -1054,12 +1090,13 @@ window.checkIn = async (n = 1) => {
   if (myShift(n)) return toast('سُجّل حضورك لهذه الفترة مسبقاً');
   const dev = await attendanceGuard(); if (!dev) return;
   if (!(await bio('بصمة الحضور'))) return toast('لم يتم التحقق بالبصمة');
-  toast('جاري تحديد موقعك بدقة…');
-  const f = await freshFix(); if (!f) return toast('تعذّر تحديد الموقع — فعّل GPS');
-  const d = dist(f, { lat: +p.lat, lng: +p.lng });
-  if (d > 10) return modal(`<h2 class="bad">⛔ خارج موقع العمل</h2><p>المسافة عن موقع العمل: <b>${Math.round(d)} م</b> — المسموح 10 م فقط.<br>دقة GPS الحالية: ±${Math.round(f.acc)} م</p>`);
+  const fP = freshFix(); // الموقع يُحدَّد أثناء فتح الكاميرا
   const ph = await liveCamera('صورة الحضور — وجّه الكاميرا لوجهك', [`حضور: ${ME.name}`, p.place || ''], 'user');
   if (!ph) return;
+  toast('جاري التحقق من موقعك…');
+  const f = await fP; if (!f) return toast('تعذّر تحديد الموقع — فعّل GPS');
+  const d = dist(f, { lat: +p.lat, lng: +p.lng });
+  if (d > 10) return modal(`<h2 class="bad">⛔ خارج موقع العمل</h2><p>المسافة عن موقع العمل: <b>${Math.round(d)} م</b> — المسموح 10 م فقط.<br>دقة GPS الحالية: ±${Math.round(f.acc)} م</p>`);
   toast('جاري تسجيل الحضور…');
   const pid = await storePhoto(ph);
   const up = await api('upPhoto', { id: pid, data: ph.data });
