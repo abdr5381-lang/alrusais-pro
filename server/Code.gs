@@ -5,7 +5,7 @@
  * (Execute as: Me — Who has access: Anyone)
  */
 
-var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance'];
+var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports'];
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var TOKEN_DAYS = 30;
 var APP_NAME = 'شركة منصور الرصيص';
@@ -15,6 +15,10 @@ function setup() {
   var ss = book_();
   photosFolder_();
   ensureUsers_();
+  // مؤقت كشوف الحضور: كل 5 دقائق
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'attendanceTick') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('attendanceTick').timeBased().everyMinutes(5).create();
+  Logger.log('رصيد الإيميلات المتبقي اليوم: ' + MailApp.getRemainingDailyQuota());
   Logger.log('جاهز ✅ ملف البيانات: ' + ss.getUrl());
 }
 
@@ -242,17 +246,20 @@ ACTIONS.pull = function (req, s) {
   } else if (s.me.role === 'marketing') {
     allow = function (r, d) {
       if (r.type === 'attendance') return d && d.userId === s.me.id;
+      if (r.type === 'attReports') return false;
       if (r.type === 'marketers' || r.type === 'users') return r.id === s.me.id;
       return r.type === 'buildings' || r.type === 'units' || r.type === 'config';
     };
   } else if (s.me.role === 'tech') {
     allow = function (r, d) {
+      if (r.type === 'attendance' || r.type === 'attReports') return false;
       if (r.type === 'tickets') return d && d.techId === s.me.id;
       if (r.type === 'users') return r.id === s.me.id;
       return r.type === 'buildings' || r.type === 'units' || r.type === 'config';
     };
   } else {
-    allow = function (r) { return r.type !== 'attendance' || !!s.me.vault; };
+    // سجلات الحضور وكشوفه لمسؤول الحضور فقط
+    allow = function (r) { return (r.type !== 'attendance' && r.type !== 'attReports') || !!s.me.attManager; };
   }
   var out = [];
   changed.forEach(function (r) {
@@ -275,6 +282,8 @@ ACTIONS.push = function (req, s) {
           var cur = findRecord_('contracts', x.id);
           if (cur) { cur.signed = !!x.data.signed; cur.signedAt = x.data.signedAt || null; cur.signature = x.data.signature || null; x.data = cur; ok = true; }
         }
+      } else if (x.type === 'attReports') {
+        ok = false; // تصدر من الخادم فقط
       } else if (x.type === 'attendance') {
         var res = attendanceCheck_(x, s);
         if (res.ok) { x.data = res.data; ok = true; } else { x.reason = res.error; }
@@ -399,9 +408,13 @@ ACTIONS.upPhoto = function (req, s) {
   });
 };
 
-ACTIONS.getPhotos = function (req) {
+ACTIONS.getPhotos = function (req, s) {
   var ids = (req.ids || []).slice(0, 12).map(String), want = {}, out = {};
   ids.forEach(function (x) { want[x] = true; });
+  // صور السلفي للحضور: لمسؤول الحضور وصاحبها فقط
+  if (!(s.kind === 'staff' && s.me.attManager)) {
+    allOf_('attendance').forEach(function (a) { if (a.inPhoto && want[a.inPhoto] && !(s.kind === 'staff' && a.userId === s.me.id)) delete want[a.inPhoto]; });
+  }
   var v = sheet_('photos').getDataRange().getValues();
   for (var i = 1; i < v.length; i++) {
     var id = String(v[i][0]);
@@ -414,3 +427,87 @@ ACTIONS.getPhotos = function (req) {
   }
   return { ok: true, photos: out };
 };
+
+/* ============ كشوف الحضور التلقائية (تُرسل للمسؤول) ============ */
+function hhmmOf_(ts) { return ts ? Utilities.formatDate(new Date(ts), 'Asia/Riyadh', 'HH:mm') : ''; }
+function attendanceTick() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return;
+  try { attendanceTickRun_(); } finally { lock.releaseLock(); }
+}
+function attendanceTickRun_() {
+  var rows = readRecords_().rows, p = props_();
+  var users = allOf_('users', rows), profs = {}, managers = users.filter(function (u) { return u.attManager; });
+  allOf_('marketers', rows).forEach(function (m) { profs[m.id] = m; });
+  var staff = users.filter(function (u) { return u.role === 'marketing' && profs[u.id]; });
+  var atts = allOf_('attendance', rows);
+  var nowD = new Date(), nowM = hm_(riyadh_('HH:mm'));
+  var today = riyadh_('yyyy-MM-dd'), yest = Utilities.formatDate(new Date(nowD.getTime() - 864e5), 'Asia/Riyadh', 'yyyy-MM-dd');
+  var reports = [];
+  [[today, nowM], [yest, nowM + 1440]].forEach(function (pair) {
+    var date = pair[0], cur = pair[1], groups = {};
+    staff.forEach(function (u) {
+      [1, 2].forEach(function (n) {
+        var sh = shiftOf_(profs[u.id], n), st = hm_(sh.start), en = hm_(sh.end);
+        if (st == null || en == null) return;
+        if (en <= st) en += 1440; // فترة تمتد بعد منتصف الليل
+        [['in', sh.start, st + 6], ['out', sh.end, en + 31]].forEach(function (g) {
+          var key = g[0] + '_' + n + '_' + g[1].replace(':', '');
+          (groups[key] = groups[key] || { kind: g[0], n: n, time: g[1], due: g[2], st: st, en: en, list: [] }).list.push(u);
+        });
+      });
+    });
+    Object.keys(groups).forEach(function (key) {
+      var g = groups[key], id = 'rep_' + date + '_' + key;
+      if (cur < g.due || cur > g.due + 180) return; // لا نرسل كشوفاً قديمة جداً
+      if (p.getProperty(id)) return;
+      var rws = g.list.map(function (u) {
+        var a = null;
+        atts.forEach(function (x) { if (x.userId === u.id && x.date === date && (Number(x.shift) || 1) === g.n) a = x; });
+        var r = { userId: u.id, name: u.name, inAt: a ? a.inAt : null, outAt: a ? a.outAt : null, inDist: a ? a.inDist : null, inPhoto: a ? a.inPhoto : null };
+        if (!a) r.status = 'absent';
+        else if (g.kind === 'in') {
+          var im = hm_(hhmmOf_(a.inAt)); if (im < g.st - 60) im += 1440;
+          var late = im - g.st; r.status = late > 0 ? 'late' : 'ontime'; if (late > 0) r.lateMin = late;
+        } else if (!a.outAt) r.status = 'noout';
+        else {
+          var om = hm_(hhmmOf_(a.outAt)); if (om < g.st) om += 1440;
+          var early = g.en - om; r.status = early > 0 ? 'early' : 'out'; if (early > 0) r.earlyMin = early;
+        }
+        return r;
+      });
+      var rep = { id: id, date: date, kind: g.kind, shift: g.n, time: g.time, createdAt: Date.now(), rows: rws };
+      reports.push(rep);
+      p.setProperty(id, '1');
+    });
+  });
+  if (!reports.length) return;
+  writeRecords_(reports.map(function (r) { return { type: 'attReports', id: r.id, data: r }; }));
+  var to = managers.map(function (m) { return String(m.email || '').trim(); }).filter(function (e) { return /@/.test(e); });
+  if (to.length) reports.forEach(function (r) { try { mailReport_(r, to); } catch (e) { Logger.log('mail: ' + e); } });
+}
+function photoBlob_(pid) {
+  if (!pid) return null;
+  var v = sheet_('photos').getDataRange().getValues();
+  for (var i = 1; i < v.length; i++) if (String(v[i][0]) === pid) { try { return DriveApp.getFileById(String(v[i][1])).getBlob(); } catch (e) { return null; } }
+  return null;
+}
+function mailReport_(r, to) {
+  var shl = r.shift === 2 ? 'الفترة الثانية' : 'الفترة الأولى';
+  var title = (r.kind === 'in' ? 'كشف بداية الدوام' : 'كشف نهاية الدوام') + ' — ' + shl + ' (' + r.time + ') — ' + r.date;
+  var lbl = { ontime: ['حاضر', '#1a7f37'], late: ['متأخر', '#b42318'], absent: ['غائب', '#b42318'], out: ['انصرف', '#1a7f37'], early: ['انصرف مبكراً', '#b42318'], noout: ['لم يبصم انصراف', '#b42318'] };
+  var imgs = {}, n = 0;
+  var trs = r.rows.map(function (x) {
+    var L = lbl[x.status] || [x.status, '#333'], extra = x.lateMin ? ' ' + x.lateMin + ' د' : x.earlyMin ? ' ' + x.earlyMin + ' د' : '';
+    var img = '';
+    var b = photoBlob_(x.inPhoto);
+    if (b) { var k = 'p' + (n++); imgs[k] = b; img = '<img src="cid:' + k + '" width="90" height="90" style="object-fit:cover;border-radius:8px">'; }
+    return '<tr><td style="padding:6px;border-bottom:1px solid #ddd">' + img + '</td><td style="padding:6px;border-bottom:1px solid #ddd"><b>' + x.name + '</b></td>' +
+      '<td style="padding:6px;border-bottom:1px solid #ddd;color:' + L[1] + '"><b>' + L[0] + extra + '</b></td>' +
+      '<td style="padding:6px;border-bottom:1px solid #ddd">' + (x.inAt ? 'حضور ' + hhmmOf_(x.inAt) : '—') + (x.outAt ? '<br>انصراف ' + hhmmOf_(x.outAt) : '') + (x.inDist != null ? '<br>' + x.inDist + ' م' : '') + '</td></tr>';
+  }).join('');
+  var html = '<div dir="rtl" style="font-family:Tahoma,Arial;color:#0b1730"><h2 style="color:#a8823a">' + APP_NAME + '</h2><h3>' + title + '</h3>' +
+    '<table style="border-collapse:collapse;width:100%">' + (trs || '<tr><td>لا يوجد موظفون</td></tr>') + '</table>' +
+    '<p style="color:#777;font-size:12px">التوقيت من الخادم (الرياض) ولا يمكن تعديل السجلات. صدر الكشف: ' + hhmmOf_(r.createdAt) + '</p></div>';
+  MailApp.sendEmail({ to: to.join(','), subject: title, htmlBody: html, inlineImages: imgs, name: APP_NAME });
+}

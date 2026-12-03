@@ -30,11 +30,11 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '1.7 — الحضور يُقفل بعد 5 دقائق + نطاق 20 م';
+const APP_VERSION = '1.8 — كشوف الحضور للمسؤول';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
-const MERGE_COLS = COLS.concat(['attendance']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
+const MERGE_COLS = COLS.concat(['attendance', 'attReports']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
 let SESSION = null, SNAP = {}, syncing = false, syncTimer = null, pendingPhotos = [], lastSyncOk = 0;
 
 async function api(action, data = {}) {
@@ -76,6 +76,8 @@ function mergeRemote(recs, skip) {
     else if (i >= 0) arr[i] = r.data; else arr.push(r.data);
   }
   if (ME && ME.id) { const u = S.users.find(x => x.id === ME.id); if (u) ME = u; }
+  // سجلات الحضور وكشوفه لا تبقى إلا عند مسؤول الحضور
+  if (ME && !ME.attManager) { S.attReports = []; if (ME.role !== 'marketing') S.attendance = []; }
   if (TENANT) { const c = S.contracts.find(x => x.id === TENANT.id); if (c) TENANT = c; }
 }
 async function sync(force) {
@@ -105,6 +107,7 @@ async function sync(force) {
     const now = snapshotMap(), skip = new Set();
     for (const k in now) if (now[k] !== start[k]) skip.add(k);
     mergeRemote(r.records || [], skip);
+    attAlerts();
     S._since = r.now;
     SNAP = snapshotMap(); skip.forEach(k => { if (k in start) SNAP[k] = start[k]; else delete SNAP[k]; });
     await kvSet('snap', SNAP); await kvSet('state', S);
@@ -427,7 +430,17 @@ function notifications() {
   S.units.filter(u => u.status === 'vacant_check').forEach(u => { if (!u.lastCheck || now - u.lastCheck > 7 * D) out.push({ k: 'u' + u.id + (u.lastCheck || 0), t: 'تأخر مطابقة شقة شاغرة', b: unitLabel(u) }); });
   S.tickets.filter(t => t.status === 'closed' && now - t.closedAt < 7 * D).forEach(t => out.push({ k: 't' + t.id, t: 'اكتملت أعمال صيانة', b: `${unitLabel(unit(t.unitId))} — ${t.title}` }));
   S.inspections.filter(i => i.status === 'pending').forEach(i => out.push({ k: 'i' + i.id, t: 'مطابقة بانتظار الاعتماد', b: `${unitLabel(unit(i.unitId))} — ${user(i.by).name}` }));
+  if (ME && ME.attManager) (S.attReports || []).filter(r => now - (r.createdAt || 0) < 3 * D).forEach(r => out.push({ k: 'ar' + r.id, t: repTitle(r), b: repSummary(r), go: `openAttCenter('${r.id}')` }));
   return out;
+}
+function attAlerts() {
+  if (!ME || !ME.attManager) return;
+  S.attNotified = S.attNotified || [];
+  (S.attReports || []).filter(r => !S.attNotified.includes(r.id)).forEach(r => {
+    if (A && Date.now() - (r.createdAt || 0) < 864e5) A.notify(repTitle(r), repSummary(r));
+    S.attNotified.push(r.id);
+  });
+  if (S.attNotified.length > 300) S.attNotified = S.attNotified.slice(-300);
 }
 function pushAlerts() {
   if (!A || !ME || ['tech', 'marketing'].includes(ME.role)) return;
@@ -436,7 +449,7 @@ function pushAlerts() {
 }
 window.showNotifs = async () => {
   const n = notifications();
-  modal(`<h2>${ic('bell')} الإشعارات</h2><div class="lst">${n.length ? n.map(x => `<div class="it"><b style="color:${S.notifRead.includes(x.k) ? 'var(--mut)' : 'var(--gold2)'}">${x.t}</b><div class="muted">${esc(x.b)}</div></div>`).join('') : '<p class="muted">لا توجد تنبيهات</p>'}</div>`);
+  modal(`<h2>${ic('bell')} الإشعارات</h2><div class="lst">${n.length ? n.map(x => `<div class="it" ${x.go ? `onclick="this.closest('.modal').remove();${x.go}" style="cursor:pointer"` : ''}><b style="color:${S.notifRead.includes(x.k) ? 'var(--mut)' : 'var(--gold2)'}">${x.t}</b><div class="muted">${esc(x.b)}</div></div>`).join('') : '<p class="muted">لا توجد تنبيهات</p>'}</div>`);
   n.forEach(x => { if (!S.notifRead.includes(x.k)) S.notifRead.push(x.k); });
   await kvSet('state', S);
 };
@@ -458,6 +471,7 @@ function home() {
     <button class="act" onclick="view(maintAdmin)">${hexIc('maint')}<b>الصيانة والبلاغات</b><small>أوامر العمل وحالة الإنجاز</small></button>
     <button class="act" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشاغر الجاهز + واتساب</small></button>
     <button class="act" style="grid-column:span 2;min-height:90px" onclick="view(marketingTeam)">${hexIc('pending')}<b>الحضور والانصراف</b><small>الموظفون، الدوام، مواقع العمل</small></button>
+    ${ME.attManager ? `<button class="act gold" style="grid-column:span 2;min-height:90px" onclick="openAttCenter()">${hexIc('vault', true)}<b>كشوف الحضور والانصراف</b><small>للمسؤول فقط — ${(S.attReports || []).filter(r => r.date === todayStr()).length} كشف اليوم</small></button>` : ''}
   </div>
   </div>`;
   renderHeaderSync();
@@ -628,8 +642,6 @@ function vault(tab = 'assets') {
   } else if (tab === 'damage') {
     const L = S.inspections.filter(i => i.total > 0);
     body = `<table><tr><th>الوحدة</th><th>التاريخ</th><th>الخصم</th><th></th></tr>${L.map(i => `<tr><td>${esc(unitLabel(unit(i.unitId)))}</td><td>${fmtD(i.at)}</td><td>${money(i.total)}</td><td><button class="btn sm sec" onclick="view(reportView,'${i.id}')">عرض</button></td></tr>`).join('')}</table>${L.length ? '' : '<p class="muted">لا يوجد سجل تلفيات</p>'}`;
-  } else if (tab === 'att') {
-    body = attendanceReport();
   } else if (tab === 'compare') {
     body = `<label>اختر الوحدة</label><select onchange="compareUnit(this.value)"><option value="">—</option>${S.units.filter(u => S.inspections.some(i => i.unitId === u.id)).map(u => `<option value="${u.id}">${esc(unitLabel(u))}</option>`).join('')}</select><div id="cmp"></div>`;
   } else {
@@ -638,7 +650,7 @@ function vault(tab = 'assets') {
     <button class="btn sec" onclick="view(fullReport)">${ic('pdf')} تقرير PDF شامل</button>
     <button class="btn sec" onclick="view(pendingList)">${ic('check')} اعتماد المطابقات (${S.inspections.filter(i => i.status === 'pending').length})</button>`;
   }
-  $('#app').innerHTML = hdr('خزنة الجرد والأصول') + `<div class="wrap"><div class="tabs">${T('assets', 'الأصول')}${T('damage', 'التلفيات')}${T('compare', 'قبل/بعد')}${T('att', 'الحضور')}${T('export', 'التقارير')}</div>${body}</div>`;
+  $('#app').innerHTML = hdr('خزنة الجرد والأصول') + `<div class="wrap"><div class="tabs">${T('assets', 'الأصول')}${T('damage', 'التلفيات')}${T('compare', 'قبل/بعد')}${T('export', 'التقارير')}</div>${body}</div>`;
 }
 window.vaultTab = t => { stack[stack.length - 1] = [vault, [t]]; vault(t); };
 window.compareUnit = async id => {
@@ -781,7 +793,7 @@ function settings(tab = 'b') {
     `<button class="btn" onclick="editB()">+ إضافة عمارة</button>`;
   if (tab === 'u') body = `<div class="units">${S.units.map(u => `<button class="u st-${u.status}" onclick="editU('${u.id}')">${esc(u.no)}<small>${esc(bld(u.bId).name.slice(0, 12))}</small></button>`).join('')}</div>`;
   if (tab === 'c') body = `<button class="btn" onclick="editC()">+ إدخال عقد جديد</button>` + S.contracts.map(c => `<div class="card" onclick="editC('${c.id}')"><b>عقد ${esc(c.no)} — ${esc(c.tenant)}</b><div class="muted">${esc(unitLabel(unit(c.unitId)))} · ينتهي ${fmtD(c.end)} · ${c.signed ? 'موقّع ✅' : 'غير موقّع'}</div></div>`).join('');
-  if (tab === 's') body = `<div class="row" style="margin-bottom:8px"><span class="muted sp">صلاحية الخزنة: ${S.users.filter(u => u.vault).length} من ${S.vaultLimit || 3}</span><button class="btn sm sec" onclick="setVaultLimit()">تغيير الحد</button></div>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
+  if (tab === 's') body = `<div class="row" style="margin-bottom:8px"><span class="muted sp">صلاحية الخزنة: ${S.users.filter(u => u.vault).length} من ${S.vaultLimit || 3}</span><button class="btn sm sec" onclick="setVaultLimit()">تغيير الحد</button></div>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.attManager ? ' · 📋 مسؤول الحضور' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
   if (tab === 'p') body = `<div class="card"><table>${S.custody.map((n, i) => `<tr><td>${esc(n)}</td><td style="width:110px"><input type="number" value="${S.prices[n] || 0}" onchange="S.prices['${n.replace(/'/g, '')}']=+this.value;save()"></td></tr>`).join('')}</table></div>
     <div class="row"><input id="newc" placeholder="بند عهدة جديد"><button class="btn sm" onclick="addCustody()">إضافة</button></div>`;
   $('#app').innerHTML = hdr('الإعدادات') + `<div class="wrap"><div class="tabs" style="flex-wrap:wrap">${T('b', 'العمائر')}${T('u', 'الوحدات')}${T('c', 'العقود')}${ME.keyMaster ? T('s', 'المستخدمون') : ''}${T('p', 'الأسعار')}</div>${body}</div>`;
@@ -815,9 +827,10 @@ window.editUser = id => { if (!ME.keyMaster) return toast('إدارة المست
     if (ME.id === id) ME = u; },
   id && u.deviceId ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز</button>` : ''); };
 function editUserCloud(id, u) {
-  form(id ? 'تعديل مستخدم' : 'مستخدم جديد', [{ k: 'name', l: 'الاسم', v: u.name }, { k: 'title', l: 'المسمى الوظيفي (اختياري)', v: u.title || '' }, { k: 'user', l: 'اسم الدخول (أحرف إنجليزية)', v: u.user }, { k: 'pin', l: id ? 'رمز سري جديد (اتركه فارغاً لإبقاء الحالي)' : 'الرمز السري (6 خانات على الأقل)', v: '' }, { k: 'role', l: 'الدور', v: u.role || 'inspector', opts: Object.entries(ROLES) }, { k: 'vault', l: 'صلاحية الخزنة', v: u.vault ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'vaultPin', l: id ? 'رمز خزنة جديد (اتركه فارغاً لإبقاء الحالي)' : 'رمز الخزنة (2FA)', v: '' }],
+  form(id ? 'تعديل مستخدم' : 'مستخدم جديد', [{ k: 'name', l: 'الاسم', v: u.name }, { k: 'title', l: 'المسمى الوظيفي (اختياري)', v: u.title || '' }, { k: 'user', l: 'اسم الدخول (أحرف إنجليزية)', v: u.user }, { k: 'pin', l: id ? 'رمز سري جديد (اتركه فارغاً لإبقاء الحالي)' : 'الرمز السري (6 خانات على الأقل)', v: '' }, { k: 'role', l: 'الدور', v: u.role || 'inspector', opts: Object.entries(ROLES) }, { k: 'vault', l: 'صلاحية الخزنة', v: u.vault ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'vaultPin', l: id ? 'رمز خزنة جديد (اتركه فارغاً لإبقاء الحالي)' : 'رمز الخزنة (2FA)', v: '' }, { k: 'attManager', l: 'مسؤول الحضور (يستلم الكشوف ويطّلع عليها)', v: u.attManager ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'email', l: 'إيميل استلام كشوف الحضور (للمسؤول)', v: u.email || '', t: 'email' }],
   async o => {
-    o.vault = !!o.vault; o.user = String(o.user || '').trim().toLowerCase();
+    o.vault = !!o.vault; o.attManager = !!o.attManager; o.email = String(o.email || '').trim();
+    if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) { toast('الإيميل غير صحيح'); return false; } o.user = String(o.user || '').trim().toLowerCase();
     if (!navigator.onLine) { toast('إدارة المستخدمين تحتاج اتصالاً بالإنترنت'); return false; }
     if (!o.name || !o.user) { toast('أكمل الاسم واسم الدخول'); return false; }
     if (!/^[a-z0-9._-]{3,}$/.test(o.user)) { toast('اسم الدخول: 3 أحرف إنجليزية أو أرقام على الأقل'); return false; }
@@ -1026,8 +1039,8 @@ function marketingTeam() {
   ${ME.keyMaster ? `<button class="btn" style="margin:0 0 12px" onclick="marketerForm()">+ إضافة موظف</button>` : `<p class="muted">إضافة الموظفين وتعديل بياناتهم للمهندس عبدالرؤوف فقط.</p>`}
   ${L.map(u => { const p = prof(u.id); return `<div class="card" ${ME.keyMaster ? `onclick="marketerForm('${u.id}')"` : ''}>
     <b>${esc(u.name)}</b><div class="muted">${esc(u.user)}${p.phone ? ' · ' + esc(p.phone) : ''}</div>
-    <div class="muted">الدوام: ${esc(shiftTxt(p))} · ${p.lat != null ? `موقع العمل: ${esc(p.place || 'محدد')} (نطاق 10م)` : '<span class="bad">لم يُحدَّد موقع العمل</span>'}</div></div>`; }).join('') || '<p class="muted center">لا يوجد موظفون بعد</p>'}
-  <p class="muted">سجلات الحضور والانصراف لا يعدّلها أحد، ويطّلع عليها أصحاب صلاحية الخزنة فقط (الخزنة ← الحضور).</p></div>`;
+    <div class="muted">الدوام: ${esc(shiftTxt(p))} · ${p.lat != null ? `موقع العمل: ${esc(p.place || 'محدد')} (نطاق 20م)` : '<span class="bad">لم يُحدَّد موقع العمل</span>'}</div></div>`; }).join('') || '<p class="muted center">لا يوجد موظفون بعد</p>'}
+  <p class="muted">سجلات الحضور والانصراف لا يعدّلها أحد، ويطّلع عليها مسؤول الحضور فقط (يحدده المهندس من المستخدمين).</p></div>`;
 }
 window.marketingTeam = marketingTeam;
 window.marketerForm = id => {
@@ -1163,11 +1176,53 @@ function attendanceReport() {
       return `<tr><td>${esc(u.name)}</td><td>${label}</td><td>${hhmm(a.inAt)}${late ? `<br><small class="bad">تأخير ${late} د</small>` : ''}</td><td>${a.outAt ? hhmm(a.outAt) : '<span class="muted">—</span>'}${early ? `<br><small class="bad">مبكر ${early} د</small>` : ''}</td><td>${a.inDist != null ? a.inDist + ' م' : ''}</td><td><button class="btn sm sec" onclick="showPhoto('${a.inPhoto}')">صورة</button></td></tr>`;
     }).join('');
   }).join('');
-  return `<label>التاريخ</label><input type="date" value="${d}" onchange="attDate=this.value;vaultTab('att')">
+  return `<label>التاريخ</label><input type="date" value="${d}" onchange="attDate=this.value;attTab('day')">
   <div class="card"><table><tr><th>الموظف</th><th>الفترة</th><th>الحضور</th><th>الانصراف</th><th>المسافة</th><th></th></tr>${rows || '<tr><td colspan="6" class="muted">لا يوجد موظفون</td></tr>'}</table></div>
   <p class="muted">التوقيت من الخادم ولا يمكن تعديل السجلات أو حذفها.</p>
   <button class="btn" onclick="exportAttendance()">${ic('excel')} تصدير سجل الحضور Excel</button>`;
 }
+// --- كشوف الحضور (لمسؤول الحضور فقط) ---
+const SHL = n => (n === 2 ? 'الفترة الثانية' : 'الفترة الأولى');
+function repTitle(r) { return `${r.kind === 'in' ? 'كشف بداية الدوام' : 'كشف نهاية الدوام'} — ${SHL(r.shift)} (${r.time})`; }
+function repSummary(r) {
+  const c = k => r.rows.filter(x => x.status === k).length;
+  return r.kind === 'in' ? `${r.date} · حضر ${c('ontime')} · متأخر ${c('late')} · غائب ${c('absent')}` : `${r.date} · انصرف ${c('out') + c('early')} · لم ينصرف ${c('noout')} · غائب ${c('absent')}`;
+}
+window.openAttCenter = (repId) => {
+  if (!ME.attManager) return modal(`<h2>${ic('vault')} غير مصرّح</h2><p>كشوف الحضور لمسؤول الحضور فقط.</p>`);
+  const go = () => { attCenterId = repId || null; view(attCenter, repId ? 'rep' : 'reports'); };
+  if (A && A.biometricAvailable()) { window.onBiometricResult = (ok, msg) => ok ? go() : toast(msg || 'فشل التحقق بالبصمة'); A.authenticate('كشوف الحضور'); }
+  else if (A) toast('سجّل بصمة في إعدادات الجوال أولاً');
+  else go();
+};
+let attCenterId = null;
+function attCenter(tab = 'reports') {
+  if (!ME.attManager) return home();
+  vaultOpen = true; A && A.setSecure(true);
+  const T = (k, l) => `<button class="btn sm ${tab === k ? '' : 'sec'}" onclick="attTab('${k}')">${l}</button>`;
+  let body = '';
+  if (tab === 'rep') {
+    const r = (S.attReports || []).find(x => x.id === attCenterId);
+    if (!r) body = '<p class="muted">الكشف غير موجود</p>';
+    else {
+      const st = { ontime: '<span class="ok">حاضر</span>', late: x => `<span class="bad">متأخر ${x.lateMin} د</span>`, absent: '<span class="bad">غائب</span>', out: '<span class="ok">انصرف</span>', early: x => `<span class="bad">انصرف مبكراً ${x.earlyMin} د</span>`, noout: '<span class="bad">لم يبصم انصراف</span>' };
+      body = `<div class="card"><b>${esc(repTitle(r))}</b><div class="muted">${esc(repSummary(r))}</div><div class="muted">صدر الكشف: ${fmtDT(r.createdAt)}</div></div>
+      ${r.rows.map(x => { const s1 = st[x.status]; return `<div class="card row" style="gap:10px;align-items:center">
+        ${x.inPhoto ? `<img data-ph="${esc(x.inPhoto)}" onclick="showPhoto('${esc(x.inPhoto)}')" style="width:64px;height:64px;object-fit:cover;border-radius:10px;background:#0003">` : '<div style="width:64px;height:64px;border-radius:10px;background:#0003"></div>'}
+        <div class="sp"><b>${esc(x.name)}</b><div>${typeof s1 === 'function' ? s1(x) : s1}</div>
+        <div class="muted">${x.inAt ? 'حضور ' + hhmm(x.inAt) + (x.inDist != null ? ` (${x.inDist} م)` : '') : ''}${x.outAt ? ' · انصراف ' + hhmm(x.outAt) : ''}</div></div></div>`; }).join('') || '<p class="muted">لا يوجد موظفون في هذه الفترة</p>'}`;
+      setTimeout(async () => { for (const im of document.querySelectorAll('img[data-ph]')) { const d = await photoGet(im.dataset.ph); if (d && im.isConnected) im.src = d; } }, 0);
+    }
+  } else if (tab === 'day') body = attendanceReport();
+  else {
+    const L = (S.attReports || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    body = L.map(r => `<div class="card" onclick="attCenterId='${r.id}';attTab('rep')"><b>${esc(repTitle(r))}</b><div class="muted">${esc(repSummary(r))}</div></div>`).join('') || '<p class="muted center">لا توجد كشوف بعد — يصدر الكشف تلقائياً بعد 5 دقائق من بداية كل فترة، وبعد 30 دقيقة من نهايتها.</p>';
+  }
+  $('#app').innerHTML = hdr('كشوف الحضور والانصراف') + `<div class="wrap"><div class="tabs">${T('reports', 'الكشوف')}${T('day', 'السجل اليومي')}</div>${body}
+  <p class="muted">هذه الكشوف لمسؤول الحضور فقط، وتصدر من الخادم بتوقيته ولا يمكن تعديلها.</p></div>`;
+}
+window.attTab = t => { stack[stack.length - 1] = [attCenter, [t]]; attCenter(t); };
+window.attCenter = attCenter;
 window.exportAttendance = () => {
   const rows = [['التاريخ', 'الموظف', 'الفترة', 'بداية الفترة', 'نهاية الفترة', 'الحضور', 'الانصراف', 'المسافة عند الحضور (م)', 'دقة GPS (م)']];
   (S.attendance || []).slice().sort((a, b) => (a.date < b.date ? -1 : 1)).forEach(a => rows.push([a.date, user(a.userId).name, (a.shift || 1) === 2 ? 'الثانية' : 'الأولى', a.shiftStart, a.shiftEnd, fmtDT(a.inAt), a.outAt ? fmtDT(a.outAt) : '', a.inDist, a.inGps && a.inGps.acc]));
@@ -1190,7 +1245,7 @@ window.exportAttendance = () => {
       (keys || []).forEach(k => { if (!pendingPhotos.includes(k)) pendingPhotos.push(k); });
       await kvSet('pendingPhotos', pendingPhotos);
     } else SNAP = snap;
-    ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'attendance'].forEach(k => { if (!S[k]) S[k] = []; });
+    ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'attendance', 'attReports'].forEach(k => { if (!S[k]) S[k] = []; });
     await kvSet('state', S);
     setInterval(() => { if (SESSION) sync(); }, 60000);
   } else if (!S) { S = seed(); await kvSet('state', S); }
