@@ -55,3 +55,24 @@ canvas.sig{background:#fff;border-radius:10px;width:100%;height:160px;touch-acti
 .tabs{display:flex;gap:6px;margin-bottom:12px}.tabs button{flex:1}
 .ok{color:var(--green)}.bad{color:var(--red)}
 @media print{.hdr,.noprint,.btn{display:none!important}body{background:#fff;color:#000}.card{border:1px solid #999;background:#fff}h2,h3{color:#000}.step{border:1px solid #999}}
+
+/* ===== هوية الرصيص: أيقونات ذهبية وشعار ===== */
+.i{width:20px;height:20px;vertical-align:middle;flex:none}
+.ib{display:inline-flex;align-items:center;justify-content:center;gap:3px}
+.ib small{font-size:11px;color:var(--gold2)}
+.btn .i{width:18px;height:18px;margin-left:4px;vertical-align:-4px}
+.btn:not(.sec) .i{stroke:#0B1730}
+h2 .i{width:22px;height:22px;vertical-align:-4px}
+.hlogo{width:46px;height:46px;object-fit:contain;flex:none;filter:drop-shadow(0 0 6px rgba(201,164,92,.35))}
+.blogo{display:block;width:150px;height:150px;object-fit:contain;margin:0 auto 6px;filter:drop-shadow(0 0 18px rgba(201,164,92,.35))}
+.kpi{position:relative;overflow:hidden}
+.kpi .kic{position:absolute;left:10px;top:10px;width:26px;height:26px;opacity:.9}
+.kpi::after{content:"";position:absolute;left:-30px;bottom:-30px;width:90px;height:90px;border:1px solid rgba(201,164,92,.12);transform:rotate(30deg);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.act{position:relative;overflow:hidden;background:linear-gradient(160deg,#152a55,#0d1b3a 70%);box-shadow:inset 0 1px 0 rgba(227,201,143,.18),0 6px 18px rgba(0,0,0,.25)}
+.act::before{content:"";position:absolute;top:0;left:20%;right:20%;height:2px;background:linear-gradient(90deg,transparent,var(--gold),transparent)}
+.act.gold{background:linear-gradient(145deg,#a57c34,#e9d199 55%,#b88f45)}
+.hx{position:relative;display:block;width:62px;height:62px;margin:0 auto 8px}
+.hx .hxf{position:absolute;inset:0;width:100%;height:100%}
+.hx .i{position:absolute;left:50%;top:50%;width:28px;height:28px;transform:translate(-50%,-50%)}
+.hx.dark .i{stroke:#0B1730}
+.login h2{margin-top:4px;letter-spacing:.5px}

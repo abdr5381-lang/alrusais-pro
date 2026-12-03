@@ -17,6 +17,8 @@ android {
     buildTypes {
         release {
             minifyEnabled false
+            // يوقَّع بمفتاح التصحيح حتى يكون ملف الـ APK قابلاً للتثبيت مباشرة.
+            // استبدله بمفتاح الشركة قبل النشر على Google Play.
             signingConfig signingConfigs.debug
         }
     }
