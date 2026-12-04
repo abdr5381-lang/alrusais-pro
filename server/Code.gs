@@ -719,6 +719,7 @@ function cbor_(u) {
   return { value: r, end: pos };
 }
 
+var BI0_ = BigInt(0), BI1_ = BigInt(1), BI2_ = BigInt(2), BI3_ = BigInt(3), BI4_ = BigInt(4), BI8_ = BigInt(8); // ثوابت BigInt (محرر Apps Script لا يقبل الصيغة 0n)
 // منحنى P-256
 var P256_ = (function () {
   var p = BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
@@ -727,40 +728,40 @@ var P256_ = (function () {
   var G = [BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'), BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')];
   return { p: p, n: n, b: b, G: G };
 })();
-function mod_(a, m) { var r = a % m; return r < 0n ? r + m : r; }
-function modPow_(b, e, m) { var r = 1n; b = mod_(b, m); while (e > 0n) { if (e & 1n) r = r * b % m; b = b * b % m; e >>= 1n; } return r; }
-function modInv_(a, m) { return modPow_(mod_(a, m), m - 2n, m); }
+function mod_(a, m) { var r = a % m; return r < BI0_ ? r + m : r; }
+function modPow_(b, e, m) { var r = BI1_; b = mod_(b, m); while (e > BI0_) { if (e & BI1_) r = r * b % m; b = b * b % m; e >>= BI1_; } return r; }
+function modInv_(a, m) { return modPow_(mod_(a, m), m - BI2_, m); }
 // نقاط جاكوبي [X, Y, Z]
 function jDbl_(P) {
   var p = P256_.p, X = P[0], Y = P[1], Z = P[2];
-  if (Y === 0n || Z === 0n) return [0n, 1n, 0n];
-  var YY = Y * Y % p, S = 4n * X * YY % p, ZZ = Z * Z % p, M = 3n * (X - ZZ) * (X + ZZ) % p;
-  var X3 = mod_(M * M - 2n * S, p), Y3 = mod_(M * (S - X3) - 8n * YY * YY, p), Z3 = 2n * Y * Z % p;
+  if (Y === BI0_ || Z === BI0_) return [BI0_, BI1_, BI0_];
+  var YY = Y * Y % p, S = BI4_ * X * YY % p, ZZ = Z * Z % p, M = BI3_ * (X - ZZ) * (X + ZZ) % p;
+  var X3 = mod_(M * M - BI2_ * S, p), Y3 = mod_(M * (S - X3) - BI8_ * YY * YY, p), Z3 = BI2_ * Y * Z % p;
   return [X3, Y3, Z3];
 }
 function jAdd_(P, Q) {
   var p = P256_.p;
-  if (P[2] === 0n) return Q; if (Q[2] === 0n) return P;
+  if (P[2] === BI0_) return Q; if (Q[2] === BI0_) return P;
   var Z1Z1 = P[2] * P[2] % p, Z2Z2 = Q[2] * Q[2] % p;
   var U1 = P[0] * Z2Z2 % p, U2 = Q[0] * Z1Z1 % p, S1 = P[1] * Q[2] % p * Z2Z2 % p, S2 = Q[1] * P[2] % p * Z1Z1 % p;
-  if (U1 === U2) return S1 === S2 ? jDbl_(P) : [0n, 1n, 0n];
+  if (U1 === U2) return S1 === S2 ? jDbl_(P) : [BI0_, BI1_, BI0_];
   var H = mod_(U2 - U1, p), R = mod_(S2 - S1, p), HH = H * H % p, HHH = H * HH % p, V = U1 * HH % p;
-  var X3 = mod_(R * R - HHH - 2n * V, p), Y3 = mod_(R * (V - X3) - S1 * HHH, p), Z3 = P[2] * Q[2] % p * H % p;
+  var X3 = mod_(R * R - HHH - BI2_ * V, p), Y3 = mod_(R * (V - X3) - S1 * HHH, p), Z3 = P[2] * Q[2] % p * H % p;
   return [X3, Y3, Z3];
 }
 function ecdsaVerifyP256_(qx, qy, hashU, r, s) {
   var n = P256_.n, p = P256_.p;
-  if (r <= 0n || r >= n || s <= 0n || s >= n) return false;
-  if (mod_(qy * qy - (qx * qx * qx - 3n * qx + P256_.b), p) !== 0n) return false; // النقطة على المنحنى
+  if (r <= BI0_ || r >= n || s <= BI0_ || s >= n) return false;
+  if (mod_(qy * qy - (qx * qx * qx - BI3_ * qx + P256_.b), p) !== BI0_) return false; // النقطة على المنحنى
   var e = bigOf_(hashU), w = modInv_(s, n), u1 = e * w % n, u2 = r * w % n;
-  var G = [P256_.G[0], P256_.G[1], 1n], Q = [qx, qy, 1n], GQ = jAdd_(G, Q), R = [0n, 1n, 0n];
+  var G = [P256_.G[0], P256_.G[1], BI1_], Q = [qx, qy, BI1_], GQ = jAdd_(G, Q), R = [BI0_, BI1_, BI0_];
   var bits = Math.max(u1.toString(2).length, u2.toString(2).length);
   for (var i = bits - 1; i >= 0; i--) {
     R = jDbl_(R);
-    var b1 = (u1 >> BigInt(i)) & 1n, b2 = (u2 >> BigInt(i)) & 1n;
+    var b1 = (u1 >> BigInt(i)) & BI1_, b2 = (u2 >> BigInt(i)) & BI1_;
     if (b1 && b2) R = jAdd_(R, GQ); else if (b1) R = jAdd_(R, G); else if (b2) R = jAdd_(R, Q);
   }
-  if (R[2] === 0n) return false;
+  if (R[2] === BI0_) return false;
   var zi = modInv_(R[2], p), x = R[0] * zi % p * zi % p;
   return mod_(x, n) === r;
 }
