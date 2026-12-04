@@ -30,19 +30,21 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '1.9 — الوجه الحي + كشف التلاعب';
+const APP_VERSION = '2.0 — آيفون وكمبيوتر + الطلبات + الرواتب';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
-const MERGE_COLS = COLS.concat(['attendance', 'attReports']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
+const MERGE_COLS = COLS.concat(['attendance', 'attReports', 'attRequests']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
 let SESSION = null, SNAP = {}, syncing = false, syncTimer = null, pendingPhotos = [], lastSyncOk = 0;
 
+let TIME_ANCHOR = null; // مرساة وقت الخادم (ساعة رتيبة لا يغيّرها المستخدم)
 async function api(action, data = {}) {
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 60000);
   try {
     const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(Object.assign({ action, token: SESSION && SESSION.token }, data)), signal: ctl.signal, redirect: 'follow' });
     const j = await res.json();
+    if (j && j.now) TIME_ANCHOR = { server: j.now, perf: performance.now() };
     if (j && j.error === 'auth' && SESSION) { SESSION = null; await kvSet('session', null); toast('انتهت الجلسة — سجّل الدخول من جديد'); logout(); }
     return j;
   } finally { clearTimeout(t); }
@@ -77,7 +79,7 @@ function mergeRemote(recs, skip) {
   }
   if (ME && ME.id) { const u = S.users.find(x => x.id === ME.id); if (u) ME = u; }
   // سجلات الحضور وكشوفه لا تبقى إلا عند مسؤول الحضور
-  if (ME && !ME.attManager) { S.attReports = []; if (ME.role !== 'marketing') S.attendance = []; }
+  if (ME && !ME.attManager) { S.attReports = []; if (ME.role !== 'marketing') { S.attendance = []; S.attRequests = []; } }
   if (TENANT) { const c = S.contracts.find(x => x.id === TENANT.id); if (c) TENANT = c; }
 }
 async function sync(force) {
@@ -85,6 +87,7 @@ async function sync(force) {
   if (!navigator.onLine) { renderHeaderSync(); return false; }
   syncing = true; renderHeaderSync();
   try {
+    if (ME && ME.role === 'marketing') await flushOffline();
     // ١) رفع الصور المعلّقة
     for (const id of pendingPhotos.slice()) {
       const data = await photoGetLocal(id);
@@ -430,6 +433,7 @@ function notifications() {
   S.units.filter(u => u.status === 'vacant_check').forEach(u => { if (!u.lastCheck || now - u.lastCheck > 7 * D) out.push({ k: 'u' + u.id + (u.lastCheck || 0), t: 'تأخر مطابقة شقة شاغرة', b: unitLabel(u) }); });
   S.tickets.filter(t => t.status === 'closed' && now - t.closedAt < 7 * D).forEach(t => out.push({ k: 't' + t.id, t: 'اكتملت أعمال صيانة', b: `${unitLabel(unit(t.unitId))} — ${t.title}` }));
   S.inspections.filter(i => i.status === 'pending').forEach(i => out.push({ k: 'i' + i.id, t: 'مطابقة بانتظار الاعتماد', b: `${unitLabel(unit(i.unitId))} — ${user(i.by).name}` }));
+  if (ME && ME.attManager) (S.attRequests || []).filter(r => r.status === 'pending').forEach(r => out.push({ k: 'rq' + r.id, t: 'طلب بانتظار الاعتماد', b: `${user(r.userId).name || ''} — ${REQ_AR[r.kind] || r.kind} (${r.date})`, go: `openAttCenter(null,'requests')` }));
   if (ME && ME.attManager) (S.attReports || []).filter(r => now - (r.createdAt || 0) < 3 * D).forEach(r => out.push({ k: 'ar' + r.id, t: repTitle(r), b: repSummary(r), go: `openAttCenter('${r.id}')` }));
   return out;
 }
@@ -438,6 +442,10 @@ function attAlerts() {
   S.attNotified = S.attNotified || [];
   (S.attReports || []).filter(r => !S.attNotified.includes(r.id)).forEach(r => {
     if (A && Date.now() - (r.createdAt || 0) < 864e5) A.notify(repTitle(r), repSummary(r));
+    S.attNotified.push(r.id);
+  });
+  (S.attRequests || []).filter(r => r.status === 'pending' && !S.attNotified.includes(r.id)).forEach(r => {
+    if (A) A.notify('طلب جديد بانتظار اعتمادك', `${user(r.userId).name || ''} — ${REQ_AR[r.kind] || r.kind} (${r.date})`);
     S.attNotified.push(r.id);
   });
   if (S.attNotified.length > 300) S.attNotified = S.attNotified.slice(-300);
@@ -471,6 +479,7 @@ function home() {
     <button class="act" onclick="view(maintAdmin)">${hexIc('maint')}<b>الصيانة والبلاغات</b><small>أوامر العمل وحالة الإنجاز</small></button>
     <button class="act" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشاغر الجاهز + واتساب</small></button>
     <button class="act" style="grid-column:span 2;min-height:90px" onclick="view(marketingTeam)">${hexIc('pending')}<b>الحضور والانصراف</b><small>الموظفون، الدوام، مواقع العمل</small></button>
+    <button class="act" style="grid-column:span 2;min-height:70px" onclick="view(siteCodeView)">${hexIc('pending')}<b>رمز الموقع المتغيّر</b><small>يُعرض للموظفين عند الحضور — يتجدد كل 30 ثانية</small></button>
     ${ME.attManager ? `<button class="act gold" style="grid-column:span 2;min-height:90px" onclick="openAttCenter()">${hexIc('vault', true)}<b>كشوف الحضور والانصراف</b><small>للمسؤول فقط — ${(S.attReports || []).filter(r => r.date === todayStr()).length} كشف اليوم</small></button>` : ''}
   </div>
   </div>`;
@@ -987,7 +996,7 @@ window.onNativeFix = (lat, lng, acc, err, mock) => {
 };
 // ===== طبقة الأمان (من تطبيق الأندرويد) =====
 function secInfo() { try { return A && A.securityInfo ? JSON.parse(A.securityInfo()) : null; } catch (e) { return null; } }
-const FLAG_AR = { vpn: 'VPN مفعّل', dev: 'خيارات المطوّر مفعّلة', adb: 'تصحيح USB مفعّل' };
+const FLAG_AR = { vpn: 'VPN مفعّل', dev: 'خيارات المطوّر مفعّلة', adb: 'تصحيح USB مفعّل', enrolled: 'أول تسجيل لوجه الموظف — راجع الصورة', cloned: 'عدّاد بصمة الجهاز غير طبيعي' };
 const flagsTxt = f => (f && f.length ? `<span style="color:#e0a040">⚠ ${f.map(x => FLAG_AR[x] || x).join('، ')}</span>` : '');
 function deviceBlock(sec) {
   if (!sec) return null;
@@ -1088,7 +1097,10 @@ window.marketerForm = id => {
     { k: 's1Start', l: 'الفترة الأولى — من', v: p.s1Start, t: 'time' }, { k: 's1End', l: 'الفترة الأولى — إلى', v: p.s1End, t: 'time' },
     { k: 's2Start', l: 'الفترة الثانية — من (امسحها إن لم توجد)', v: p.s2Start, t: 'time' }, { k: 's2End', l: 'الفترة الثانية — إلى', v: p.s2End, t: 'time' },
     { k: 'place', l: 'اسم موقع العمل', v: p.place }, { k: 'lat', l: 'خط العرض (اضغط زر الخريطة بالأسفل)', v: p.lat }, { k: 'lng', l: 'خط الطول', v: p.lng },
-    { k: 'bssids', l: 'شبكات Wi-Fi المعتمدة (اختياري — إن وُضعت يُشترط الاتصال بإحداها)', v: (p.bssids || []).join(', ') }],
+    { k: 'bssids', l: 'شبكات Wi-Fi المعتمدة (اختياري — إن وُضعت يُشترط الاتصال بإحداها)', v: (p.bssids || []).join(', ') },
+    { k: 'mode', l: 'نوع العمل', v: p.mode || 'field', opts: [['field', 'ميداني (جوال + GPS)'], ['hq', 'المقر الرئيسي (كمبيوتر + رمز الاستقبال)']] },
+    { k: 'requireCode', l: 'اشتراط رمز الموقع المتغيّر عند الحضور', v: p.requireCode ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] },
+    { k: 'offDays', l: 'الإجازة الأسبوعية', v: (p.offDays || ['5']).join(','), opts: [['5', 'الجمعة'], ['5,6', 'الجمعة والسبت'], ['', 'لا يوجد']] }],
   async o => {
     o.user = String(o.user || '').trim().toLowerCase();
     if (!o.name || !/^[a-z0-9._-]{3,}$/.test(o.user)) { toast('أكمل الاسم واسم الدخول (3 أحرف إنجليزية على الأقل)'); return false; }
@@ -1106,12 +1118,18 @@ window.marketerForm = id => {
     if (!id) S.users.push(rec);
     if (!S.marketers) S.marketers = [];
     if (!o.s1Start || !o.s1End) { toast('حدد الفترة الأولى'); return false; }
-    const pr = { id: rec.id, phone: o.phone, idNo: o.idNo, notes: o.notes, s1Start: o.s1Start, s1End: o.s1End, s2Start: o.s2Start || '', s2End: o.s2End || '', place: o.place, bssids: String(o.bssids || '').split(/[,\s]+/).map(x => x.trim().toLowerCase()).filter(x => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(x)),
+    if ((o.requireCode || o.mode === 'hq') && !String(o.place || '').trim()) { toast('اكتب اسم موقع العمل — يُستخدم لرمز الموقع'); return false; }
+    const pr = { id: rec.id, since: prof(rec.id).since || todayStr(), phone: o.phone, idNo: o.idNo, notes: o.notes, s1Start: o.s1Start, s1End: o.s1End, s2Start: o.s2Start || '', s2End: o.s2End || '', place: o.place, mode: o.mode === 'hq' ? 'hq' : 'field', requireCode: !!o.requireCode || o.mode === 'hq', offDays: String(o.offDays || '').split(',').filter(Boolean), bssids: String(o.bssids || '').split(/[,\s]+/).map(x => x.trim().toLowerCase()).filter(x => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(x)),
       lat: String(o.lat).trim() !== '' && !isNaN(parseFloat(o.lat)) ? parseFloat(o.lat) : null, lng: String(o.lng).trim() !== '' && !isNaN(parseFloat(o.lng)) ? parseFloat(o.lng) : null, placeAcc: prof(rec.id).placeAcc };
     const i = S.marketers.findIndex(x => x.id === rec.id); if (i >= 0) S.marketers[i] = pr; else S.marketers.push(pr);
     const long = [[o.s1Start, o.s1End], [o.s2Start, o.s2End]].filter(x => x[0] && x[1]).some(x => { let d = mins(x[1]) - mins(x[0]); if (d < 0) d += 1440; return d > 300; });
     toast(long ? 'تم الحفظ ✅ — تنبيه: فترة أطول من 5 ساعات متصلة؛ المادة 101 من نظام العمل توجب راحة 30 دقيقة على الأقل' : 'تم الحفظ ✅', long ? 6000 : undefined);
-  }, `<button class="btn sec" onclick="pickInto('#f_lat','#f_lng','موقع عمل الموظف')">📍 تحديد موقع العمل على الخريطة</button><button class="btn sec" onclick="addWifiHere()">📶 إضافة شبكة Wi-Fi المتصل بها الآن</button>` + (id && u.deviceId ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز</button>` : ''));
+  }, `<button class="btn sec" onclick="pickInto('#f_lat','#f_lng','موقع عمل الموظف')">📍 تحديد موقع العمل على الخريطة</button><button class="btn sec" onclick="addWifiHere()">📶 إضافة شبكة Wi-Fi المتصل بها الآن</button>` + (id ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز / بصمة الجهاز</button><button class="btn sec" onclick="resetFaceOf('${id}')">إعادة تسجيل وجه الموظف</button>` : ''));
+};
+window.resetFaceOf = async id => {
+  if (!ME.keyMaster) return;
+  const r = await api('resetFace', { userId: id });
+  toast(r && r.ok ? 'سيُسجَّل وجه الموظف من جديد عند أول حضور' : ((r && r.error) || 'تعذّر'));
 };
 window.addWifiHere = () => {
   const s1 = secInfo();
@@ -1139,13 +1157,17 @@ function myShift(n) { return (S.attendance || []).find(a => a.id === attId(n)); 
 function nowMin() { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
 async function marketingHome() {
   const p = prof(ME.id), L = shiftsOf(p);
+  offQueueN = ((await kvGet('offQueue')) || []).length;
+  if (!A && CLOUD && navigator.onLine) { freshNonce(); if (WA === null) waStatus().then(w => { if (w && $('#wacard')) marketingHome(); }); }
   const card = sh => {
-    const t = myShift(sh.n), st = mins(sh.start), en = mins(sh.end), nm = nowMin();
+    const cx = crossOpen(sh.n);
+    if (cx) return `<div class="card"><h3 style="margin-top:0">وردية أمس (${esc(cx.shiftStart)} – ${esc(cx.shiftEnd)})</h3><div><span class="ok">حاضر منذ ${hhmm(cx.inAt)}</span></div><button class="btn grn" style="padding:16px;font-size:16px" onclick="checkOut(${sh.n}, true)">${ic('logout')} تسجيل الانصراف</button></div>`;
+    const t = myShift(sh.n), st = mins(sh.start), en0 = mins(sh.end), en = en0 <= st ? en0 + 1440 : en0, nm = nowMin();
     const open = nm >= st - 30 && nm <= st + 5;
     let status, btn = '';
     if (!t) {
       status = nm > st + 5 ? '<span class="bad">لم يُسجَّل حضور هذه الفترة — أُقفل الحضور</span>' : nm < st - 30 ? `<span class="muted">يبدأ التسجيل الساعة ${String(Math.floor((st - 30) / 60)).padStart(2, '0')}:${String((st - 30) % 60).padStart(2, '0')}</span>` : '<span class="bad">لم يُسجَّل الحضور</span>';
-      if (open) btn = `<button class="btn" style="padding:16px;font-size:16px" onclick="checkIn(${sh.n})">${ic('vault')} تسجيل الحضور (بصمة + صورة)</button>`;
+      if (open) btn = `<button class="btn" style="padding:16px;font-size:16px" onclick="checkIn(${sh.n})">${ic('vault')} تسجيل الحضور (بصمة + وجه)</button>`;
     } else if (!t.outAt) {
       status = `<span class="ok">حاضر منذ ${hhmm(t.inAt)}</span>`;
       if (nm > en + 30) status += ' <span class="bad">— انتهت مهلة الانصراف</span>'; else btn = `<button class="btn grn" style="padding:16px;font-size:16px" onclick="checkOut(${sh.n})">${ic('logout')} تسجيل الانصراف (بصمة)</button>`;
@@ -1155,8 +1177,11 @@ async function marketingHome() {
   $('#app').innerHTML = hdr('شركة منصور الرصيص', false) + `<div class="wrap">
   <div class="card"><b>${ic('pending')} دوام اليوم — ${todayStr()}</b>
     <div class="muted">موقع العمل: ${p.lat != null ? esc(p.place || 'محدد') + ' — يجب أن تكون ضمن 20 متراً' : 'لم يُحدَّد بعد — تواصل مع الإدارة'}</div></div>
+  ${!A && CLOUD ? waCard() : ''}${offQueueN ? `<div class="card" style="border-color:var(--gold)">📴 ${offQueueN} بصمة محفوظة على الجهاز بانتظار الإنترنت</div>` : ''}
+  ${isOffDay(p) ? '<div class="card"><b>اليوم إجازة أسبوعية</b></div>' : ''}
   ${L.map(card).join('') || '<div class="card bad">لم يُحدَّد دوامك بعد — تواصل مع الإدارة</div>'}
-  <p class="muted center">الحضور متاح من قبل بداية الفترة بـ 30 دقيقة حتى 5 دقائق بعد بدايتها، والانصراف متاح حتى 30 دقيقة بعد نهايتها. يُحفظ بتوقيت الخادم ولا يمكن تعديله.</p></div>`;
+  <button class="btn sec" onclick="view(myLog)">📋 سجلي وطلباتي (تصحيح بصمة / استئذان)</button>
+  <p class="muted center">الحضور متاح من قبل بداية الفترة بـ 30 دقيقة حتى 5 دقائق بعد بدايتها، والانصراف متاح حتى 30 دقيقة بعد نهايتها. يُحفظ بتوقيت الخادم ولا يمكن تعديله. دون إنترنت تُحفظ البصمة مشفّرة وتُرفع كطلب يعتمده المسؤول.</p></div>`;
 }
 window.marketingHome = marketingHome;
 async function attendanceGuard() {
@@ -1168,55 +1193,6 @@ async function attendanceGuard() {
   if (ME.deviceId && ME.deviceId !== dev) { modal(`<h2 class="bad">⛔ جهاز غير معتمد</h2><p>حسابك مربوط بجهاز آخر. تواصل مع المهندس عبدالرؤوف.</p>`); return null; }
   return dev;
 }
-window.checkIn = async (n = 1) => {
-  const p = prof(ME.id);
-  if (p.lat == null) return toast('لم يُحدَّد موقع عملك بعد — تواصل مع الإدارة');
-  if (myShift(n)) return toast('سُجّل حضورك لهذه الفترة مسبقاً');
-  const dev = await attendanceGuard(); if (!dev) return;
-  if (!A.liveness || !A.securityInfo) return modal(`<h2 class="bad">حدّث التطبيق</h2><p>الحضور يحتاج الإصدار 1.9 أو أحدث (التحقق من الوجه الحي).</p>`);
-  const blk = deviceBlock(secInfo()); if (blk) return modal(`<h2 class="bad">⛔ جهاز غير آمن</h2><p>${blk}</p>`);
-  if (!(await bio('بصمة الحضور'))) return toast('لم يتم التحقق بالبصمة');
-  const fP = freshFix(); // الموقع يُحدَّد أثناء التحقق من الوجه
-  const lv = await runLiveness();
-  if (!lv.ok) return toast(LIVE_ERR[lv.err] || 'لم يجتز التحقق من الوجه الحي');
-  toast('جاري التحقق من موقعك…');
-  const f = await fP; if (!f) return;
-  const sec = secInfo() || {}; sec.mock = !!(sec.mock || f.mock);
-  const blk2 = deviceBlock(sec); if (blk2) return modal(`<h2 class="bad">⛔ جهاز غير آمن</h2><p>${blk2}</p>`);
-  const d = dist(f, { lat: +p.lat, lng: +p.lng });
-  if (d > 20) return modal(`<h2 class="bad">⛔ خارج موقع العمل</h2><p>المسافة عن موقع العمل: <b>${Math.round(d)} م</b> — المسموح 20 م فقط.<br>دقة GPS الحالية: ±${Math.round(f.acc)} م</p>`);
-  if (f.acc > 35) return modal(`<h2 class="bad">📍 دقة الموقع ضعيفة</h2><p>الدقة الحالية ±${Math.round(f.acc)} م والمطلوب 35 م أو أفضل. اقترب من نافذة أو باب وأعد المحاولة.</p>`);
-  const bss = (p.bssids || []).map(x => String(x).toLowerCase());
-  if (bss.length && !bss.includes(String(sec.bssid || '').toLowerCase())) return modal(`<h2 class="bad">📶 شبكة غير معتمدة</h2><p>يجب أن يكون الجوال متصلاً بشبكة Wi-Fi موقع العمل.</p>`);
-  toast('جاري تسجيل الحضور…');
-  const data = await stampImage(lv.data, [fmtDT(Date.now()), `GPS: ${f.lat.toFixed(6)}, ${f.lng.toFixed(6)} (±${Math.round(f.acc)}م)`, `حضور: ${ME.name}`, `✓ وجه حي (${(lv.info.challenges || []).length} تحدٍّ)`, p.place || '']);
-  if (!data) return toast('تعذّر تجهيز الصورة');
-  const ph = { data, gps: f, at: Date.now() };
-  const pid = await storePhoto(ph);
-  const up = await api('upPhoto', { id: pid, data: ph.data });
-  if (!up || !up.ok) return toast('تعذّر رفع الصورة — حاول مرة أخرى');
-  pendingPhotos = pendingPhotos.filter(x => x !== pid); await kvSet('pendingPhotos', pendingPhotos);
-  const nn = await api('attNonce'); if (!nn || !nn.ok) return toast((nn && nn.error) || 'تعذّر الاتصال بالخادم');
-  const r = await api('push', { records: [{ type: 'attendance', id: attId(n), data: { userId: ME.id, date: todayStr(), shift: n, inGps: { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) }, inPhoto: pid,
-    inLive: lv.info, sec, nonce: nn.nonce, deviceId: dev } }] });
-  if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || (r && r.error) || 'تعذّر تسجيل الحضور');
-  await sync(true); toast('تم تسجيل الحضور ✅'); marketingHome();
-};
-window.checkOut = async (n = 1) => {
-  const t = myShift(n); if (!t) return toast('لم يُسجَّل حضورك لهذه الفترة');
-  const dev = await attendanceGuard(); if (!dev) return;
-  if (!A.securityInfo) return modal(`<h2 class="bad">حدّث التطبيق</h2><p>الانصراف يحتاج الإصدار 1.9 أو أحدث.</p>`);
-  if (!(await bio('بصمة الانصراف'))) return toast('لم يتم التحقق بالبصمة');
-  toast('جاري تحديد موقعك…');
-  const f = await freshFix(); if (!f) return;
-  const sec = secInfo() || {}; sec.mock = !!(sec.mock || f.mock);
-  const blk = deviceBlock(sec); if (blk) return modal(`<h2 class="bad">⛔ جهاز غير آمن</h2><p>${blk}</p>`);
-  toast('جاري تسجيل الانصراف…');
-  const nn = await api('attNonce'); if (!nn || !nn.ok) return toast((nn && nn.error) || 'تعذّر الاتصال بالخادم');
-  const r = await api('push', { records: [{ type: 'attendance', id: t.id, data: { userId: ME.id, date: t.date, shift: n, outGps: { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) }, sec, nonce: nn.nonce, deviceId: dev } }] });
-  if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || (r && r.error) || 'تعذّر تسجيل الانصراف');
-  await sync(true); toast('تم تسجيل الانصراف ✅'); marketingHome();
-};
 
 // --- تقرير الحضور (داخل الخزنة فقط) ---
 let attDate = null;
@@ -1247,15 +1223,15 @@ function repSummary(r) {
   const c = k => r.rows.filter(x => x.status === k).length;
   return r.kind === 'in' ? `${r.date} · حضر ${c('ontime')} · متأخر ${c('late')} · غائب ${c('absent')}` : `${r.date} · انصرف ${c('out') + c('early')} · لم ينصرف ${c('noout')} · غائب ${c('absent')}`;
 }
-window.openAttCenter = (repId) => {
+window.openAttCenter = (repId, tab) => {
   if (!ME.attManager) return modal(`<h2>${ic('vault')} غير مصرّح</h2><p>كشوف الحضور لمسؤول الحضور فقط.</p>`);
-  const go = () => { attCenterId = repId || null; view(attCenter, repId ? 'rep' : 'reports'); };
+  const go = () => { attCenterId = repId || null; view(attCenter, repId ? 'rep' : (tab || 'dash')); };
   if (A && A.biometricAvailable()) { window.onBiometricResult = (ok, msg) => ok ? go() : toast(msg || 'فشل التحقق بالبصمة'); A.authenticate('كشوف الحضور'); }
   else if (A) toast('سجّل بصمة في إعدادات الجوال أولاً');
   else go();
 };
 let attCenterId = null;
-function attCenter(tab = 'reports') {
+function attCenter(tab = 'dash') {
   if (!ME.attManager) return home();
   vaultOpen = true; A && A.setSecure(true);
   const T = (k, l) => `<button class="btn sm ${tab === k ? '' : 'sec'}" onclick="attTab('${k}')">${l}</button>`;
@@ -1273,11 +1249,14 @@ function attCenter(tab = 'reports') {
       setTimeout(async () => { for (const im of document.querySelectorAll('img[data-ph]')) { const d = await photoGet(im.dataset.ph); if (d && im.isConnected) im.src = d; } }, 0);
     }
   } else if (tab === 'day') body = attendanceReport();
+  else if (tab === 'dash') body = attDashboard();
+  else if (tab === 'requests') body = requestsAdmin();
+  else if (tab === 'payroll') body = payrollView();
   else {
     const L = (S.attReports || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     body = L.map(r => `<div class="card" onclick="attCenterId='${r.id}';attTab('rep')"><b>${esc(repTitle(r))}</b><div class="muted">${esc(repSummary(r))}</div></div>`).join('') || '<p class="muted center">لا توجد كشوف بعد — يصدر الكشف تلقائياً بعد 5 دقائق من بداية كل فترة، وبعد 30 دقيقة من نهايتها.</p>';
   }
-  $('#app').innerHTML = hdr('كشوف الحضور والانصراف') + `<div class="wrap"><div class="tabs">${T('reports', 'الكشوف')}${T('day', 'السجل اليومي')}</div>${body}
+  $('#app').innerHTML = hdr('كشوف الحضور والانصراف') + `<div class="wrap"><div class="tabs">${T('dash', 'اليوم')}${T('requests', 'الطلبات' + ((S.attRequests || []).filter(r => r.status === 'pending').length ? ` (${(S.attRequests || []).filter(r => r.status === 'pending').length})` : ''))}${T('reports', 'الكشوف')}${T('day', 'السجل اليومي')}${T('payroll', 'الرواتب')}</div>${body}
   <p class="muted">هذه الكشوف لمسؤول الحضور فقط، وتصدر من الخادم بتوقيته ولا يمكن تعديلها.</p></div>`;
 }
 window.attTab = t => { stack[stack.length - 1] = [attCenter, [t]]; attCenter(t); };
@@ -1288,6 +1267,364 @@ window.exportAttendance = () => {
   const name = `الحضور-والانصراف-${todayStr()}.csv`, b64 = csvB64(rows);
   if (A) A.saveFile(name, b64, 'text/csv'); else { const x = document.createElement('a'); x.href = 'data:text/csv;base64,' + b64; x.download = name; x.click(); }
 };
+
+/* ================= الحضور 2.0: أندرويد (أصلي) + آيفون/كمبيوتر (ويب) + دون إنترنت ================= */
+const REQ_AR = { correction: 'تصحيح بصمة', leave: 'استئذان', offline: 'بصمة دون إنترنت' };
+const ST_AR = { pending: '<span style="color:#e0a040">بانتظار الاعتماد</span>', approved: '<span class="ok">معتمد</span>', rejected: '<span class="bad">مرفوض</span>' };
+let offQueueN = 0, WA = null, WEB_NONCE = null;
+const te = s => new TextEncoder().encode(s);
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const ub64u = s => { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+const dayStr = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const hm = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}`; };
+function isOffDay(p, date) { const wd = String(new Date((date || todayStr()) + 'T12:00:00').getDay()); return (p.offDays || ['5']).includes(wd); }
+function crossOpen(n) {
+  const a = (S.attendance || []).find(x => x.id === 'att_' + ME.id + '_' + dayStr(Date.now() - 864e5) + '_' + n && !x.outAt);
+  if (!a) return null; const st = mins(a.shiftStart), en = mins(a.shiftEnd);
+  if (st == null || en == null || en > st) return null;
+  return nowMin() <= en + 30 ? a : null;
+}
+
+// ---- بصمة الجهاز (WebAuthn / Passkeys) ----
+async function waStatus(force) {
+  if (WA && !force) return WA;
+  const r = await api('waStatus').catch(() => null);
+  if (r && r.ok) { WA = r; S.waCred = r.credId; await kvSet('state', S); }
+  return WA;
+}
+function waCard() {
+  if (S.waCred) return '';
+  return `<div class="card" id="wacard" style="border-color:var(--gold)"><b>🔐 فعّل بصمة هذا الجهاز أولاً</b><div class="muted">Face ID أو بصمة الإصبع أو Windows Hello — يُربط حسابك بهذا الجهاز فقط.</div><button class="btn" onclick="waSetup()">تفعيل بصمة الجهاز</button></div>`;
+}
+window.waSetup = async () => {
+  if (!window.PublicKeyCredential || !navigator.credentials) return modal(`<h2 class="bad">الجهاز لا يدعم بصمة الجهاز</h2><p>استخدم Safari على iOS 16 أو أحدث، أو Chrome / Edge حديثاً، وافتح التطبيق من الرابط الرسمي.</p>`);
+  const avail = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false);
+  if (!avail) return modal(`<h2 class="bad">بصمة الجهاز غير مفعّلة</h2><p>فعّل Face ID أو بصمة الإصبع أو Windows Hello في إعدادات الجهاز أولاً.</p>`);
+  toast('جاري التجهيز…');
+  const o = await api('waRegOptions'); if (!o || !o.ok) return toast((o && o.error) || 'تعذّر الاتصال بالخادم');
+  const m = modal(`<h2>🔐 تفعيل بصمة هذا الجهاز</h2><p>سيُربط حسابك بهذا الجهاز فقط، ولن يمكن تسجيل الحضور من جهاز آخر إلا بموافقة المهندس عبدالرؤوف.</p><button class="btn" id="wago">تفعيل الآن</button>`);
+  m.querySelector('#wago').onclick = async () => {
+    try {
+      const cred = await navigator.credentials.create({ publicKey: { challenge: te(o.challenge), rp: { name: 'شركة منصور الرصيص', id: location.hostname },
+        user: { id: te(o.userId), name: o.name, displayName: o.displayName }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' }, attestation: 'none', timeout: 60000 } });
+      const r = await api('waRegister', { clientDataJSON: b64u(cred.response.clientDataJSON), attestationObject: b64u(cred.response.attestationObject) });
+      if (!r || !r.ok) return toast((r && r.error) || 'تعذّر التفعيل');
+      m.remove(); await waStatus(true); toast('تم تفعيل بصمة الجهاز ✅'); marketingHome();
+    } catch (e) { toast(e.name === 'NotAllowedError' ? 'أُلغيت العملية' : 'تعذّر التفعيل: ' + e.message); }
+  };
+};
+async function waAssert(challengeStr) {
+  const cred = await navigator.credentials.get({ publicKey: { challenge: te(challengeStr), rpId: location.hostname, allowCredentials: [{ type: 'public-key', id: ub64u(S.waCred) }], userVerification: 'required', timeout: 60000 } });
+  return { credId: b64u(cred.rawId), clientDataJSON: b64u(cred.response.clientDataJSON), authenticatorData: b64u(cred.response.authenticatorData), signature: b64u(cred.response.signature) };
+}
+async function freshNonce() {
+  if (WEB_NONCE && Date.now() - WEB_NONCE.t < 100000) return WEB_NONCE.v;
+  const r = await api('attNonce').catch(() => null);
+  if (r && r.ok) { WEB_NONCE = { v: r.nonce, t: Date.now() }; return r.nonce; }
+  return null;
+}
+// Safari يشترط أن تُستدعى البصمة مباشرة بعد ضغطة المستخدم — لذلك يُجهَّز الرمز مسبقاً
+async function nonceWithGesture() {
+  const n = WEB_NONCE && Date.now() - WEB_NONCE.t < 150000 ? WEB_NONCE.v : null; WEB_NONCE = null;
+  if (n) return n;
+  toast('جاري التجهيز…');
+  const r = await api('attNonce').catch(() => null);
+  if (!r || !r.ok) { toast((r && r.error) || 'تعذّر الاتصال بالخادم'); return null; }
+  return new Promise(res => { const m = modal(`<h2>🔐 بصمة الجهاز</h2><p>اضغط «متابعة» للتحقق ببصمة جهازك.</p><button class="btn" id="ngo">متابعة</button>`); m.querySelector('#ngo').onclick = () => { m.remove(); res(r.nonce); }; });
+}
+function askSiteCode(place) {
+  return new Promise(res => {
+    const m = modal(`<h2>📟 رمز الموقع</h2><p>اكتب الرمز المكوّن من 6 أرقام الظاهر على شاشة المشرف أو الاستقبال${place ? ' — ' + esc(place) : ''}.</p><input id="scode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" style="font-size:30px;text-align:center;letter-spacing:8px"><button class="btn" id="sgo">تأكيد</button>`);
+    const i = m.querySelector('#scode'); setTimeout(() => i.focus(), 50);
+    m.querySelector('#sgo').onclick = () => { const v = i.value.replace(/\D/g, ''); if (v.length !== 6) return toast('الرمز 6 أرقام'); m.remove(); res(v); };
+  });
+}
+async function attGuard2() {
+  if (!CLOUD) { toast('الحضور يحتاج الخادم السحابي'); return null; }
+  if (A) {
+    if (!A.biometricAvailable()) { toast('سجّل بصمة في إعدادات الجوال أولاً'); return null; }
+    if (!A.liveness || !A.securityInfo) { modal(`<h2 class="bad">حدّث التطبيق</h2><p>الحضور يحتاج الإصدار 2.0 أو أحدث.</p>`); return null; }
+    const dev = A.deviceId();
+    if (ME.deviceId && ME.deviceId !== dev) { modal(`<h2 class="bad">⛔ جهاز غير معتمد</h2><p>حسابك مربوط بجهاز آخر. تواصل مع المهندس عبدالرؤوف.</p>`); return null; }
+    const blk = deviceBlock(secInfo()); if (blk) { modal(`<h2 class="bad">⛔ جهاز غير آمن</h2><p>${blk}</p>`); return null; }
+    return { web: false, dev };
+  }
+  if (!window.PublicKeyCredential) { modal(`<h2 class="bad">المتصفح لا يدعم بصمة الجهاز</h2><p>استخدم Safari على iOS 16+ أو Chrome / Edge حديثاً.</p>`); return null; }
+  if (navigator.onLine) await waStatus();
+  if (WA && WA.android) { modal(`<h2 class="bad">حسابك مربوط بجوال أندرويد</h2><p>سجّل الحضور من تطبيق الأندرويد، أو اطلب من المهندس عبدالرؤوف إلغاء الربط.</p>`); return null; }
+  if (!S.waCred) { waSetup(); return null; }
+  return { web: true };
+}
+const LIVE_ERR2 = Object.assign({}, LIVE_ERR, { engine: 'تعذّر تحميل محرك الوجه — تأكد من الاتصال وأعد المحاولة', changed: 'تغيّر الوجه أثناء التحقق — أعد المحاولة' });
+async function captureFace(g, title) {
+  if (g.web) {
+    const lv = await FaceEngine.liveness(title);
+    if (!lv.ok) { toast(LIVE_ERR2[lv.err] || 'لم يجتز التحقق من الوجه الحي'); return null; }
+    return lv;
+  }
+  if (!(await bio(title))) { toast('لم يتم التحقق بالبصمة'); return null; }
+  const lv = await runLiveness();
+  if (!lv.ok) { toast(LIVE_ERR2[lv.err] || 'لم يجتز التحقق من الوجه الحي'); return null; }
+  toast('جاري مطابقة الوجه…');
+  const fd = await FaceEngine.descriptorOfDataUrl(lv.data).catch(() => ({ error: 'engine' }));
+  lv.descriptor = fd.descriptor || null;
+  if (!lv.descriptor) { toast(fd.error === 'multi' ? 'يظهر أكثر من وجه في الصورة — أعد المحاولة' : 'تعذّر التعرف على الوجه — أعد المحاولة في إضاءة جيدة'); return null; }
+  return lv;
+}
+async function uploadSelfie(lv, f, lines) {
+  const data = await stampImage(lv.data, lines);
+  if (!data) { toast('تعذّر تجهيز الصورة'); return null; }
+  const pid = await storePhoto({ data, gps: f, at: Date.now() });
+  const up = await api('upPhoto', { id: pid, data });
+  if (!up || !up.ok) { toast('تعذّر رفع الصورة — حاول مرة أخرى'); return null; }
+  pendingPhotos = pendingPhotos.filter(x => x !== pid); await kvSet('pendingPhotos', pendingPhotos);
+  return pid;
+}
+window.checkIn = async (n = 1) => {
+  const p = prof(ME.id), hq = p.mode === 'hq';
+  if (p.lat == null && !hq) return toast('لم يُحدَّد موقع عملك بعد — تواصل مع الإدارة');
+  if (myShift(n)) return toast('سُجّل حضورك لهذه الفترة مسبقاً');
+  if (!navigator.onLine) return offlinePunch('in', n);
+  const g = await attGuard2(); if (!g) return;
+  let nonce = null, wa = null;
+  if (g.web) {
+    nonce = await nonceWithGesture(); if (!nonce) return;
+    try { wa = await waAssert(nonce); } catch (e) { return toast(e.name === 'NotAllowedError' ? 'لم يتم التحقق ببصمة الجهاز' : 'بصمة الجهاز: ' + e.message); }
+  }
+  const fP = freshFix();
+  const lv = await captureFace(g, 'بصمة الحضور'); if (!lv) return;
+  toast('جاري التحقق من موقعك…');
+  const f = await fP;
+  if (!f && !hq) return;
+  let sec = null;
+  if (!g.web) { sec = secInfo() || {}; sec.mock = !!(sec.mock || (f && f.mock)); const b2 = deviceBlock(sec); if (b2) return modal(`<h2 class="bad">⛔ جهاز غير آمن</h2><p>${b2}</p>`); }
+  if (!hq) {
+    const d = dist(f, { lat: +p.lat, lng: +p.lng });
+    if (d > 20) return modal(`<h2 class="bad">⛔ خارج موقع العمل</h2><p>المسافة عن موقع العمل: <b>${Math.round(d)} م</b> — المسموح 20 م فقط.<br>دقة GPS الحالية: ±${Math.round(f.acc)} م</p>`);
+    if (f.acc > 35) return modal(`<h2 class="bad">📍 دقة الموقع ضعيفة</h2><p>الدقة الحالية ±${Math.round(f.acc)} م والمطلوب 35 م أو أفضل. اقترب من نافذة أو باب وأعد المحاولة.</p>`);
+    if (!g.web) { const bss = (p.bssids || []).map(x => String(x).toLowerCase()); if (bss.length && !bss.includes(String(sec.bssid || '').toLowerCase())) return modal(`<h2 class="bad">📶 شبكة غير معتمدة</h2><p>يجب أن يكون الجوال متصلاً بشبكة Wi-Fi موقع العمل.</p>`); }
+  }
+  const code = (p.requireCode || hq) ? await askSiteCode(p.place) : null;
+  toast('جاري تسجيل الحضور…');
+  const pid = await uploadSelfie(lv, f, [fmtDT(Date.now()), f ? `GPS: ${f.lat.toFixed(6)}, ${f.lng.toFixed(6)} (±${Math.round(f.acc)}م)` : 'المقر الرئيسي', `حضور: ${ME.name}`, `✓ وجه حي (${(lv.info.challenges || []).length} تحدٍّ)`, p.place || '']);
+  if (!pid) return;
+  if (!g.web) { const nn = await api('attNonce'); if (!nn || !nn.ok) return toast((nn && nn.error) || 'تعذّر الاتصال بالخادم'); nonce = nn.nonce; }
+  const data = { userId: ME.id, date: todayStr(), shift: n, inGps: f ? { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) } : null, inPhoto: pid, inLive: lv.info, face: lv.descriptor, siteCode: code, nonce };
+  if (g.web) Object.assign(data, { path: 'web', wa, ua: navigator.userAgent }); else Object.assign(data, { sec, deviceId: g.dev });
+  const r = await api('push', { records: [{ type: 'attendance', id: attId(n), data }] });
+  if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || (r && r.error) || 'تعذّر تسجيل الحضور', 5000);
+  await sync(true); toast('تم تسجيل الحضور ✅'); marketingHome();
+};
+window.checkOut = async (n = 1, cross) => {
+  const t = cross ? crossOpen(n) : myShift(n); if (!t) return toast('لم يُسجَّل حضورك لهذه الفترة');
+  if (!navigator.onLine) return offlinePunch('out', n, t.date);
+  const g = await attGuard2(); if (!g) return;
+  let nonce = null, wa = null;
+  if (g.web) {
+    nonce = await nonceWithGesture(); if (!nonce) return;
+    try { wa = await waAssert(nonce); } catch (e) { return toast('لم يتم التحقق ببصمة الجهاز'); }
+  } else if (!(await bio('بصمة الانصراف'))) return toast('لم يتم التحقق بالبصمة');
+  toast('جاري تحديد موقعك…');
+  const f = await freshFix(); if (!f && prof(ME.id).mode !== 'hq') return;
+  let sec = null;
+  if (!g.web) { sec = secInfo() || {}; sec.mock = !!(sec.mock || (f && f.mock)); const blk = deviceBlock(sec); if (blk) return modal(`<h2 class="bad">⛔ جهاز غير آمن</h2><p>${blk}</p>`); }
+  toast('جاري تسجيل الانصراف…');
+  if (!g.web) { const nn = await api('attNonce'); if (!nn || !nn.ok) return toast((nn && nn.error) || 'تعذّر الاتصال بالخادم'); nonce = nn.nonce; }
+  const data = { userId: ME.id, date: t.date, shift: n, outGps: f ? { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) } : { lat: 0, lng: 0, acc: 9999 }, nonce };
+  if (g.web) Object.assign(data, { path: 'web', wa, ua: navigator.userAgent }); else Object.assign(data, { sec, deviceId: g.dev });
+  const r = await api('push', { records: [{ type: 'attendance', id: t.id, data }] });
+  if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || (r && r.error) || 'تعذّر تسجيل الانصراف', 5000);
+  await sync(true); toast('تم تسجيل الانصراف ✅'); marketingHome();
+};
+
+// ---- البصمة دون إنترنت: تُحفظ مشفّرة (AES-256-GCM) وتُرفع كطلب يعتمده المسؤول ----
+async function offKey() { let k = await kvGet('offKey'); if (!k) { k = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); await kvSet('offKey', k); } return k; }
+async function offEnc(o) { const k = await offKey(), iv = crypto.getRandomValues(new Uint8Array(12)); return { iv, ct: new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, te(JSON.stringify(o)))) }; }
+async function offDec(x) { const k = await offKey(); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: x.iv }, k, x.ct))); }
+async function offlinePunch(kind, n, date) {
+  const p = prof(ME.id);
+  const claimedAt = TIME_ANCHOR ? Math.round(TIME_ANCHOR.server + (performance.now() - TIME_ANCHOR.perf)) : Date.now();
+  const clock = TIME_ANCHOR ? 'anchor' : 'device';
+  if (A) {
+    if (!A.biometricAvailable() || !A.liveness) return toast('حدّث التطبيق وسجّل بصمة في الجوال');
+    if (ME.deviceId && ME.deviceId !== A.deviceId()) return modal(`<h2 class="bad">⛔ جهاز غير معتمد</h2>`);
+  } else if (!S.waCred) return toast('فعّل بصمة الجهاز أولاً (يحتاج إنترنت مرة واحدة)');
+  toast('دون إنترنت — جاري تحديد موقعك…');
+  const f = await freshFix(); if (!f && p.mode !== 'hq') return;
+  let wa = null, challenge = null;
+  if (!A) {
+    challenge = 'offline:' + ME.id + ':' + claimedAt + ':' + (f ? f.lat.toFixed(5) + ',' + f.lng.toFixed(5) : 'nogps');
+    try { wa = await waAssert(challenge); } catch (e) { return toast('لم يتم التحقق ببصمة الجهاز'); }
+  }
+  const lv = await captureFace({ web: !A }, kind === 'in' ? 'بصمة حضور دون إنترنت' : 'بصمة انصراف دون إنترنت'); if (!lv) return;
+  const photo = await stampImage(lv.data, [fmtDT(claimedAt) + (clock === 'anchor' ? '' : ' (ساعة الجهاز)'), f ? `GPS: ${f.lat.toFixed(6)}, ${f.lng.toFixed(6)} (±${Math.round(f.acc)}م)` : '', `${kind === 'in' ? 'حضور' : 'انصراف'} دون إنترنت: ${ME.name}`]);
+  const item = { id: 'req_' + ME.id + '_' + uid(), kind: 'offline', date: date || dayStr(claimedAt), shift: n, field: kind, time: hm(claimedAt), claimedAt, clock,
+    gps: f ? { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) } : null, photo, live: lv.info, face: lv.descriptor, wa, challenge, deviceId: A ? A.deviceId() : null };
+  const q = (await kvGet('offQueue')) || []; q.push(await offEnc(item)); await kvSet('offQueue', q);
+  modal(`<h2 class="ok">✅ حُفظت البصمة على الجهاز</h2><p>حُفظت مشفّرة، وسترُفع تلقائياً عند عودة الإنترنت كطلب «${kind === 'in' ? 'حضور' : 'انصراف'} دون إنترنت» يعتمده المسؤول.<br>الوقت المسجّل: <b>${hm(claimedAt)}</b>${clock === 'device' ? ' (ساعة الجهاز — سيظهر للمسؤول)' : ''}</p>`);
+  marketingHome();
+}
+async function flushOffline() {
+  const q = (await kvGet('offQueue')) || []; if (!q.length || !navigator.onLine) return;
+  const left = [];
+  for (const x of q) {
+    let it; try { it = await offDec(x); } catch (e) { continue; }
+    try {
+      let pid = null;
+      if (it.photo) { pid = 'p_' + uid(); const up = await api('upPhoto', { id: pid, data: it.photo }); if (!up || !up.ok) { left.push(x); continue; } }
+      const r = await api('push', { records: [{ type: 'attRequests', id: it.id, data: { userId: ME.id, kind: 'offline', date: it.date, shift: it.shift, field: it.field, time: it.time, reason: 'بصمة دون إنترنت',
+        evidence: { photo: pid, gps: it.gps, claimedAt: it.claimedAt, clock: it.clock, live: !!(it.live && it.live.passed) }, face: it.face, wa: it.wa, deviceId: it.deviceId } }] });
+      if (!r || !r.ok) { left.push(x); continue; }
+      // مرفوض نهائياً (بيانات غير صالحة) لا يُعاد إرساله
+    } catch (e) { left.push(x); }
+  }
+  await kvSet('offQueue', left); offQueueN = left.length;
+}
+
+// ---- سجلي وطلباتي (للموظف) ----
+function myLog() {
+  const recs = (S.attendance || []).filter(a => a.userId === ME.id).sort((a, b) => (b.inAt || 0) - (a.inAt || 0)).slice(0, 30);
+  const reqs = (S.attRequests || []).filter(r => r.userId === ME.id).sort((a, b) => b.createdAt - a.createdAt);
+  $('#app').innerHTML = hdr('سجلي وطلباتي') + `<div class="wrap">
+  <div class="row" style="gap:8px"><button class="btn sp" onclick="reqForm('correction')">✎ طلب تصحيح بصمة</button><button class="btn sec sp" onclick="reqForm('leave')">🕐 طلب استئذان</button></div>
+  <h3>طلباتي</h3>${reqs.map(r => `<div class="card"><b>${REQ_AR[r.kind]}</b> · ${esc(r.date)} · ${r.shift === 2 ? 'الفترة الثانية' : 'الفترة الأولى'}<div class="muted">${reqDetail(r)}</div><div>${ST_AR[r.status]}${r.note ? ' — ' + esc(r.note) : ''}</div></div>`).join('') || '<p class="muted">لا توجد طلبات</p>'}
+  <h3>سجل الحضور</h3><div class="card"><table><tr><th>التاريخ</th><th>الفترة</th><th>الحضور</th><th>الانصراف</th></tr>${recs.map(a => `<tr><td>${esc(a.date)}</td><td>${(a.shift || 1) === 2 ? 'الثانية' : 'الأولى'}</td><td>${hhmm(a.inAt)}</td><td>${a.outAt ? hhmm(a.outAt) : '—'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">لا يوجد سجل</td></tr>'}</table></div></div>`;
+}
+function reqDetail(r) {
+  if (r.kind === 'leave') return `من ${esc(r.from)} إلى ${esc(r.to)} — ${esc(r.reason)}`;
+  const f = r.field === 'out' ? 'الانصراف' : 'الحضور';
+  if (r.kind === 'offline') { const e = r.evidence || {}; return `${f} الساعة ${esc(r.time)}${e.clock === 'device' ? ' (ساعة الجهاز)' : ''}${e.dist != null ? ` · يبعد ${e.dist} م عن الموقع` : ''}${e.deviceVerified ? ' · ✓ جهاز الموظف' : ' · ⚠ جهاز غير موثّق'}${e.face != null ? (e.face <= 0.5 ? ' · ✓ الوجه مطابق' : ' · ⚠ الوجه غير مطابق') : ''}`; }
+  return `تصحيح ${f} إلى الساعة ${esc(r.time)} — ${esc(r.reason)}`;
+}
+window.reqForm = kind => {
+  const fields = [{ k: 'date', l: 'التاريخ', v: todayStr(), t: 'date' }, { k: 'shift', l: 'الفترة', v: '1', opts: [['1', 'الأولى'], ['2', 'الثانية']] }];
+  if (kind === 'correction') fields.push({ k: 'field', l: 'التصحيح على', v: 'out', opts: [['in', 'الحضور'], ['out', 'الانصراف']] }, { k: 'time', l: 'الوقت الصحيح', v: '', t: 'time' });
+  else fields.push({ k: 'from', l: 'من الساعة', v: '', t: 'time' }, { k: 'to', l: 'إلى الساعة', v: '', t: 'time' });
+  fields.push({ k: 'reason', l: 'السبب', v: '' });
+  form(kind === 'correction' ? 'طلب تصحيح بصمة' : 'طلب استئذان', fields, async o => {
+    if (!navigator.onLine) { toast('الطلبات تحتاج اتصالاً بالإنترنت'); return false; }
+    const rec = { userId: ME.id, kind, date: o.date, shift: +o.shift, reason: o.reason, field: o.field, time: o.time, from: o.from, to: o.to };
+    const r = await api('push', { records: [{ type: 'attRequests', id: 'req_' + ME.id + '_' + uid(), data: rec }] });
+    if (!r || !r.ok || (r.rejected || []).length) { toast((r && (r.reasons || [])[0]) || 'تعذّر إرسال الطلب'); return false; }
+    await sync(true); toast('أُرسل الطلب ✅ — بانتظار اعتماد المسؤول');
+  });
+};
+
+// ---- لوحة المسؤول ----
+function attDashboard() {
+  const today = todayStr(), nm = nowMin(), rows = [];
+  let present = 0, late = 0, absent = 0, waiting = 0;
+  marketers().forEach(u => {
+    const p = prof(u.id);
+    if (isOffDay(p)) return rows.push(`<tr><td>${esc(u.name)}</td><td colspan="3" class="muted">إجازة أسبوعية</td></tr>`);
+    shiftsOf(p).forEach(sh => {
+      const a = (S.attendance || []).find(x => x.userId === u.id && x.date === today && (x.shift || 1) === sh.n), st = mins(sh.start);
+      let s1;
+      if (a) { const lm = mins(hm(a.inAt)) - st; present++; if (lm > 0) late++; s1 = `<span class="ok">حاضر ${hhmm(a.inAt)}</span>${lm > 0 ? ` <span class="bad">تأخير ${lm} د</span>` : ''}${a.outAt ? ` · انصرف ${hhmm(a.outAt)}` : ''}`; }
+      else if (nm > st + 5) { absent++; s1 = '<span class="bad">غائب</span>'; }
+      else { waiting++; s1 = '<span class="muted">لم يبدأ</span>'; }
+      rows.push(`<tr><td>${esc(u.name)}</td><td>${sh.n === 1 ? 'الأولى' : 'الثانية'} (${esc(sh.start)})</td><td colspan="2">${s1}</td></tr>`);
+    });
+  });
+  const pend = (S.attRequests || []).filter(r => r.status === 'pending').length;
+  return `<div class="kpis"><div class="kpi"><div class="n">${present}</div><div class="l">حاضر</div></div><div class="kpi"><div class="n" style="color:#e07070">${late}</div><div class="l">متأخر</div></div>
+  <div class="kpi"><div class="n" style="color:#e07070">${absent}</div><div class="l">غائب</div></div><div class="kpi"><div class="n">${waiting}</div><div class="l">لم يبدأ</div></div></div>
+  ${pend ? `<button class="btn" onclick="attTab('requests')">لديك ${pend} طلب بانتظار الاعتماد</button>` : ''}
+  <div class="card"><table><tr><th>الموظف</th><th>الفترة</th><th colspan="2">الحالة</th></tr>${rows.join('') || '<tr><td colspan="4" class="muted">لا يوجد موظفون</td></tr>'}</table></div>
+  <button class="btn sec" onclick="view(siteCodeView)">📟 عرض رمز الموقع المتغيّر</button>`;
+}
+function requestsAdmin() {
+  const L = (S.attRequests || []).slice().sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.createdAt - a.createdAt).slice(0, 60);
+  setTimeout(async () => { for (const im of document.querySelectorAll('img[data-ph]')) { const d = await photoGet(im.dataset.ph); if (d && im.isConnected) im.src = d; } }, 0);
+  return L.map(r => `<div class="card"><div class="row" style="gap:10px;align-items:center">${r.evidence && r.evidence.photo ? `<img data-ph="${esc(r.evidence.photo)}" onclick="showPhoto('${esc(r.evidence.photo)}')" style="width:60px;height:60px;object-fit:cover;border-radius:10px;background:#0003">` : ''}
+    <div class="sp"><b>${esc(user(r.userId).name || '')}</b> — ${REQ_AR[r.kind]}<div class="muted">${esc(r.date)} · ${r.shift === 2 ? 'الفترة الثانية' : 'الفترة الأولى'} · ${reqDetail(r)}</div><div>${ST_AR[r.status]}${r.note ? ' — ' + esc(r.note) : ''}</div></div></div>
+    ${r.status === 'pending' ? `<div class="row" style="gap:8px"><button class="btn grn sm sp" onclick="decideReq('${r.id}','approved')">اعتماد</button><button class="btn red sm sp" onclick="decideReq('${r.id}','rejected')">رفض</button></div>` : ''}</div>`).join('') || '<p class="muted center">لا توجد طلبات</p>';
+}
+window.decideReq = async (id, status) => {
+  if (!navigator.onLine) return toast('يحتاج اتصالاً بالإنترنت');
+  const note = status === 'rejected' ? (prompt('سبب الرفض (اختياري)') || '') : '';
+  const r = await api('push', { records: [{ type: 'attRequests', id, data: { status, note } }] });
+  if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || 'تعذّر الحفظ');
+  await sync(true); toast(status === 'approved' ? 'تم الاعتماد ✅' : 'تم الرفض'); attTab('requests');
+};
+
+// ---- كشف الرواتب الشهري (التأخير، الخروج المبكر، العمل الإضافي فوق 8 ساعات يومياً — المادة 98) ----
+let payMonth = null;
+function payrollCalc(ym) {
+  const [Y, M] = ym.split('-').map(Number), days = new Date(Y, M, 0).getDate(), today = todayStr(), out = [];
+  const reqs = (S.attRequests || []).filter(r => r.status === 'approved');
+  marketers().forEach(u => {
+    const p = prof(u.id), row = { name: u.name, sched: 0, present: 0, absent: 0, excused: 0, late: 0, early: 0, worked: 0, overtime: 0, fixes: 0, noOut: 0 };
+    for (let d = 1; d <= days; d++) {
+      const date = `${ym}-${String(d).padStart(2, '0')}`; if (date > today || date < (p.since || '') || isOffDay(p, date)) continue;
+      let daily = 0;
+      shiftsOf(p).forEach(sh => {
+        const st = mins(sh.start); let en = mins(sh.end); if (en <= st) en += 1440;
+        row.sched++;
+        const a = (S.attendance || []).find(x => x.userId === u.id && x.date === date && (x.shift || 1) === sh.n);
+        const R = reqs.filter(r => r.userId === u.id && r.date === date && r.shift === sh.n);
+        const fix = fld => { const c = R.filter(r => (r.kind === 'correction' || r.kind === 'offline') && r.field === fld).pop(); if (c) { row.fixes++; return mins(c.time); } return null; };
+        let inM = fix('in'), outM = fix('out');
+        if (inM == null && a) inM = mins(hm(a.inAt));
+        if (outM == null && a && a.outAt) outM = mins(hm(a.outAt));
+        const leaves = R.filter(r => r.kind === 'leave').map(r => { let f = mins(r.from), t = mins(r.to); return [f, t]; });
+        const covered = (x, y) => leaves.reduce((s, [f, t]) => s + Math.max(0, Math.min(y, t) - Math.max(x, f)), 0);
+        if (inM == null) { if (covered(st, en) >= en - st) row.excused++; else row.absent++; return; }
+        row.present++;
+        if (inM < st - 60) inM += 1440;
+        if (inM > st) row.late += Math.max(0, inM - st - covered(st, inM));
+        if (outM == null) { row.noOut++; return; }
+        if (outM < inM) outM += 1440;
+        if (outM < en) row.early += Math.max(0, en - outM - covered(outM, en));
+        daily += Math.max(0, outM - inM);
+      });
+      row.worked += daily; row.overtime += Math.max(0, daily - 480);
+    }
+    out.push(row);
+  });
+  return out;
+}
+const hmTxt = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+function payrollView() {
+  const ym = payMonth || todayStr().slice(0, 7), rows = payrollCalc(ym);
+  return `<label>الشهر</label><input type="month" value="${ym}" onchange="payMonth=this.value;attTab('payroll')">
+  <div class="card" style="overflow-x:auto"><table><tr><th>الموظف</th><th>حضور</th><th>غياب</th><th>تأخير</th><th>خروج مبكر</th><th>ساعات العمل</th><th>إضافي</th></tr>
+  ${rows.map(r => `<tr><td>${esc(r.name)}</td><td>${r.present}/${r.sched}</td><td>${r.absent}${r.excused ? ` <small>(+${r.excused} بعذر)</small>` : ''}</td><td>${r.late} د</td><td>${r.early} د</td><td>${hmTxt(r.worked)}</td><td>${hmTxt(r.overtime)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">لا يوجد موظفون</td></tr>'}</table></div>
+  <p class="muted">يُحتسب العمل الإضافي لما زاد عن 8 ساعات فعلية في اليوم (المادة 98)، وتُطبَّق التصحيحات والاستئذانات المعتمدة. الأيام تُحسب حسب الدوام الحالي لكل موظف.</p>
+  <button class="btn" onclick="exportPayroll()">${ic('excel')} تصدير كشف الرواتب Excel</button>`;
+}
+window.exportPayroll = () => {
+  const ym = payMonth || todayStr().slice(0, 7), rows = [['الموظف', 'الفترات المجدولة', 'حضور', 'غياب', 'غياب بعذر', 'دقائق التأخير', 'دقائق الخروج المبكر', 'ساعات العمل', 'ساعات إضافية', 'بدون انصراف', 'تصحيحات معتمدة']];
+  payrollCalc(ym).forEach(r => rows.push([r.name, r.sched, r.present, r.absent, r.excused, r.late, r.early, (r.worked / 60).toFixed(2), (r.overtime / 60).toFixed(2), r.noOut, r.fixes]));
+  const name = `كشف-الرواتب-${ym}.csv`, b64 = csvB64(rows);
+  if (A) A.saveFile(name, b64, 'text/csv'); else { const x = document.createElement('a'); x.href = 'data:text/csv;base64,' + b64; x.download = name; x.click(); }
+};
+
+// ---- رمز الموقع المتغيّر (يُعرض على شاشة المشرف أو الاستقبال) ----
+let codePlace = null, codeTimer = null;
+function siteCodeView() {
+  if (!(ME.role === 'admin' || ME.attManager)) return home();
+  const places = [...new Set((S.marketers || []).map(p => String(p.place || '').trim()).filter(Boolean))];
+  if (!codePlace || !places.includes(codePlace)) codePlace = places[0] || null;
+  $('#app').innerHTML = hdr('رمز الموقع') + `<div class="wrap">
+  ${places.length ? `<label>الموقع</label><select onchange="codePlace=this.value;view(siteCodeView)">${places.map(x => `<option ${x === codePlace ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+  <div class="card center" style="padding:30px 10px"><div class="muted">${esc(codePlace)}</div><div id="bigcode" style="font-size:64px;font-weight:800;letter-spacing:10px;color:var(--gold2);direction:ltr">······</div><div id="codeleft" class="muted">…</div></div>
+  <p class="muted center">اترك هذه الشاشة مفتوحة في الاستقبال أو مع مشرف الموقع. الرمز يتغيّر كل 30 ثانية ولا يصلح إلا لهذا الموقع.</p>` : '<p class="muted">لا توجد مواقع عمل بأسماء — اكتب «اسم موقع العمل» في بيانات الموظفين.</p>'}</div>`;
+  clearTimeout(codeTimer);
+  const tick = async () => {
+    if (!document.getElementById('bigcode')) return;
+    const r = await api('siteCode', { place: codePlace }).catch(() => null);
+    if (!document.getElementById('bigcode')) return;
+    if (!r || !r.ok) { $('#codeleft').textContent = (r && r.error) || 'تعذّر الاتصال — يحتاج إنترنت'; codeTimer = setTimeout(tick, 5000); return; }
+    $('#bigcode').textContent = r.code;
+    const end = Date.now() + r.expiresIn;
+    const cd = () => { const el = document.getElementById('codeleft'); if (!el) return; const s1 = Math.max(0, Math.ceil((end - Date.now()) / 1000)); el.textContent = `يتغيّر خلال ${s1} ثانية`; if (s1 > 0) setTimeout(cd, 1000); };
+    cd(); codeTimer = setTimeout(tick, r.expiresIn + 300);
+  };
+  if (codePlace) tick();
+}
+window.siteCodeView = siteCodeView; window.myLog = myLog;
 
 /* ================= التشغيل ================= */
 (async () => {
@@ -1304,11 +1641,12 @@ window.exportAttendance = () => {
       (keys || []).forEach(k => { if (!pendingPhotos.includes(k)) pendingPhotos.push(k); });
       await kvSet('pendingPhotos', pendingPhotos);
     } else SNAP = snap;
-    ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'attendance', 'attReports'].forEach(k => { if (!S[k]) S[k] = []; });
+    ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'attendance', 'attReports', 'attRequests'].forEach(k => { if (!S[k]) S[k] = []; });
     await kvSet('state', S);
     setInterval(() => { if (SESSION) sync(); }, 60000);
   } else if (!S) { S = seed(); await kvSet('state', S); }
   startGPS();
+  if (!A && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   view(loginScreen);
 })();
 window.view = view; window.unitList = unitList; window.pendingList = pendingList; window.home = home; window.techHome = techHome; window.vault = vault;
