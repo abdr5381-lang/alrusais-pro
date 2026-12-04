@@ -95,3 +95,12 @@ h2 .i{width:22px;height:22px;vertical-align:-4px}
 #mapov .lyr button{background:#fff;color:#000;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 #mapov .lyr button.on{background:var(--gold)}
 #overlay .faceoval{position:absolute;left:50%;top:46%;width:62vw;max-width:300px;aspect-ratio:3/4;transform:translate(-50%,-50%);border:3px solid #C9A45C;border-radius:50%;box-shadow:0 0 0 2000px rgba(11,23,48,.35);pointer-events:none}
+/* حركة انتقال ناعمة بين الشاشات + مؤشر انتظار الأزرار */
+@keyframes viewIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#app>*{animation:viewIn .18s ease-out}
+.login{animation:viewIn .25s ease-out}
+.btn.busy{opacity:.85;pointer-events:none}
+.spin{display:inline-block;width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-3px;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.btn{transition:transform .08s ease,filter .15s ease;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.btn:active{transform:scale(.97);filter:brightness(1.08)}

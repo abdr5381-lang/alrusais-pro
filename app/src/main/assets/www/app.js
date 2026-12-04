@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '2.1 — تحديث الخادم من التطبيق';
+const APP_VERSION = '2.2 — دخول وخروج فوري';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -305,7 +305,14 @@ window.syncNow = async () => {
   if (ok) { toast('تمت المزامنة مع الخادم ✅'); const top = stack[stack.length - 1]; if (top) top[0](...top[1]); }
 };
 window.addEventListener('online', () => { renderHeaderSync(); sync(); }); window.addEventListener('offline', renderHeaderSync);
-window.logout = async () => { leaveVault(); if (CLOUD && SESSION && navigator.onLine) { try { await sync(); } catch (e) {} } ME = null; TENANT = null; SESSION = null; await kvSet('session', null); stack = []; view(loginScreen); };
+window.logout = async () => {
+  leaveVault();
+  // تعديلات لم تُرفع بعد؟ نرفعها أولاً حتى لا تضيع، وإلا يكون الخروج فورياً
+  if (CLOUD && SESSION && navigator.onLine && diffCount() > 0) { toast('جاري رفع آخر التعديلات…'); try { await Promise.race([sync(), new Promise(r => setTimeout(r, 2500))]); } catch (e) {} }
+  ME = null; TENANT = null; SESSION = null; stack = [];
+  view(loginScreen);
+  kvSet('session', null);
+};
 
 /* ================= الدخول ================= */
 function loginScreen(tab = 'staff') {
@@ -313,9 +320,10 @@ function loginScreen(tab = 'staff') {
   <h2 class="center">شركة منصور الرصيص</h2><p class="center muted">نظام الجرد وإدارة الأملاك — شركة منصور عبدالمحسن الرصيص العقارية</p>
   <div class="tabs"><button class="btn ${tab === 'staff' ? '' : 'sec'} sm" onclick="loginTab('staff')">دخول الموظفين</button><button class="btn ${tab === 'tenant' ? '' : 'sec'} sm" onclick="loginTab('tenant')">بوابة المستأجر</button></div>
   ${tab === 'staff' ? `
-    <label>اسم المستخدم</label><input id="lu" autocomplete="off">
-    <label>الرمز السري (أحرف أو أرقام)</label><input id="lp" type="password" autocomplete="off">
-    <button class="btn" onclick="doLogin()">دخول</button>
+    <form onsubmit="event.preventDefault();doLogin()" autocomplete="off">
+    <label>اسم المستخدم</label><input id="lu" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" onkeydown="if(event.key==='Enter'){event.preventDefault();$('#lp').focus()}">
+    <label>الرمز السري (أحرف أو أرقام)</label><input id="lp" type="password" autocomplete="current-password" enterkeyhint="go">
+    <button class="btn" id="lgo" type="submit">دخول</button></form>
     <p class="muted center">الرموز يصدرها المهندس عبدالرؤوف حسن — تواصل معه للحصول على رمزك</p>
     <p class="muted center" style="opacity:.6">الإصدار ${APP_VERSION}</p>` : `
     <label>رقم عقد الإيجار</label><input id="tc">
@@ -324,6 +332,7 @@ function loginScreen(tab = 'staff') {
   </div>`;
 }
 window.loginTab = t => { stack = []; view(loginScreen, t); };
+function loginBusy(on) { const b = document.getElementById('lgo'); if (!b) return; b.disabled = on; b.classList.toggle('busy', on); b.innerHTML = on ? '<span class="spin"></span> جاري الدخول…' : 'دخول'; }
 async function enterApp() {
   stack = [];
   if (ME.mustChange) return firstChange(ME);
@@ -333,28 +342,52 @@ async function enterApp() {
 async function cloudLogin(un, pw) {
   const key = un.toLowerCase();
   const offline = (await kvGet('offlineCreds')) || {};
-  if (navigator.onLine) {
-    toast('جاري الدخول…');
-    let r = null;
-    try { r = await api('login', { user: un, pin: pw }); } catch (e) { r = null; }
-    if (r && r.ok) {
-      SESSION = { token: r.token, uid: r.me.id, kind: 'staff' }; await kvSet('session', SESSION);
-      offline[key] = { h: await sha(key + ':' + pw), uid: r.me.id, token: r.token }; await kvSet('offlineCreds', offline);
-      if (!S.users.some(u => u.id === r.me.id)) S.users.push(r.me);
-      ME = S.users.find(u => u.id === r.me.id);
-      await sync(true);
-      ME = S.users.find(u => u.id === r.me.id) || r.me;
-      return enterApp();
+  const c = offline[key], local = c && c.h === await sha(key + ':' + pw) && S.users.find(u => u.id === c.uid);
+  if (local) {
+    // دخول فوري: الرمز مطابق لما حُفظ على هذا الجهاز — التحقق من الخادم والمزامنة يجريان في الخلفية
+    SESSION = { token: c.token, uid: c.uid, kind: 'staff' }; kvSet('session', SESSION);
+    ME = local; enterApp();
+    if (navigator.onLine) bgRelogin(un, pw, key);
+    return;
+  }
+  if (!navigator.onLine) return toast('لا يوجد اتصال — الدخول دون إنترنت متاح فقط لمن دخل سابقاً على هذا الجهاز');
+  loginBusy(true);
+  let r = null;
+  try { r = await api('login', { user: un, pin: pw }); } catch (e) { r = null; }
+  loginBusy(false);
+  if (!r) return toast('تعذّر الاتصال بالخادم — حاول مرة أخرى');
+  if (!r.ok) return toast(r.error || 'بيانات الدخول غير صحيحة');
+  SESSION = { token: r.token, uid: r.me.id, kind: 'staff' }; kvSet('session', SESSION);
+  offline[key] = { h: await sha(key + ':' + pw), uid: r.me.id, token: r.token }; kvSet('offlineCreds', offline);
+  const i = S.users.findIndex(u => u.id === r.me.id); if (i < 0) S.users.push(r.me); else S.users[i] = Object.assign({}, S.users[i], r.me);
+  ME = S.users.find(u => u.id === r.me.id);
+  enterApp();
+  if (!ME.mustChange) refreshAfterSync(); // أول دخول: المزامنة بعد اختيار الرمز الجديد
+}
+// تحقق الخادم في الخلفية: يجدّد الجلسة، أو يُخرج المستخدم إذا تغيّر رمزه أو أُوقف حسابه
+async function bgRelogin(un, pw, key) {
+  let r = null;
+  try { r = await api('login', { user: un, pin: pw }); } catch (e) { r = null; }
+  if (!r) return refreshAfterSync();
+  if (!r.ok) {
+    if (/غير صحيح|موقوف|معطل|غير مسموح/.test(r.error || '')) {
+      const off = (await kvGet('offlineCreds')) || {}; delete off[key]; kvSet('offlineCreds', off);
+      toast(r.error || 'بيانات الدخول لم تعد صحيحة'); ME = null; SESSION = null; kvSet('session', null); stack = []; return view(loginScreen);
     }
-    if (r && !r.ok) return toast(r.error || 'بيانات الدخول غير صحيحة');
+    return;
   }
-  const c = offline[key];
-  if (c && c.h === await sha(key + ':' + pw)) {
-    SESSION = { token: c.token, uid: c.uid, kind: 'staff' }; await kvSet('session', SESSION);
-    ME = S.users.find(u => u.id === c.uid);
-    if (ME) { toast('دخول أوفلاين — تُرفع التعديلات عند عودة الاتصال'); return enterApp(); }
-  }
-  toast(navigator.onLine ? 'تعذّر الاتصال بالخادم — حاول مرة أخرى' : 'لا يوجد اتصال — الدخول أوفلاين متاح فقط لمن دخل سابقاً على هذا الجهاز');
+  SESSION = { token: r.token, uid: r.me.id, kind: 'staff' }; kvSet('session', SESSION);
+  const off = (await kvGet('offlineCreds')) || {}; if (off[key]) { off[key].token = r.token; kvSet('offlineCreds', off); }
+  refreshAfterSync();
+}
+// مزامنة في الخلفية ثم تحديث الشاشة الحالية بهدوء
+async function refreshAfterSync() {
+  const who = ME && ME.id;
+  const ok = await sync(true).catch(() => false);
+  const busy = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if (!ok || !ME || ME.id !== who || busy || stack.length > 1 || document.querySelector('.modal') || $('#overlay').style.display === 'block') return;
+  ME = S.users.find(u => u.id === who) || ME;
+  const top = stack[stack.length - 1]; if (top) top[0](...top[1]);
 }
 window.doLogin = async () => {
   if (CLOUD) {
@@ -393,7 +426,7 @@ function firstChange(u) {
       const offline = (await kvGet('offlineCreds')) || {}, key = String(u.user).toLowerCase();
       offline[key] = { h: await sha(key + ':' + a), uid: u.id, token: SESSION.token }; await kvSet('offlineCreds', offline);
       SNAP['users|' + u.id] = JSON.stringify(cleanRec('users', u)); await kvSet('snap', SNAP); await kvSet('state', S);
-      m.remove(); toast('تم حفظ رموزك ✅'); return enterApp();
+      m.remove(); toast('تم حفظ رموزك ✅'); enterApp(); return refreshAfterSync();
     }
     u.pin = a; if (u.vault) u.vaultPin = v; u.mustChange = false;
     await save(); m.remove(); toast('تم حفظ رموزك'); view(u.role === 'tech' ? techHome : u.role === 'marketing' ? marketingHome : home);
@@ -1661,6 +1694,18 @@ window.siteCodeView = siteCodeView; window.myLog = myLog;
     setInterval(() => { if (SESSION) sync(); }, 60000);
   } else if (!S) { S = seed(); await kvSet('state', S); }
   startGPS();
+  // فتح التطبيق: إذا كانت الجلسة محفوظة يدخل مباشرة دون كتابة الرمز
+  const sess = CLOUD ? await kvGet('session') : null;
+  if (sess && sess.token && sess.kind === 'staff' && S.users.some(u => u.id === sess.uid)) {
+    SESSION = sess; ME = S.users.find(u => u.id === sess.uid);
+    if (!ME.mustChange && !ME.disabled) {
+      enterApp();
+      if (navigator.onLine) refreshAfterSync();
+      if (!A && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+      return;
+    }
+    SESSION = null; ME = null;
+  }
   if (!A && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   view(loginScreen);
 })();
