@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '2.0 — آيفون وكمبيوتر + الطلبات + الرواتب';
+const APP_VERSION = '2.1 — تحديث الخادم من التطبيق';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -802,7 +802,7 @@ function settings(tab = 'b') {
     `<button class="btn" onclick="editB()">+ إضافة عمارة</button>`;
   if (tab === 'u') body = `<div class="units">${S.units.map(u => `<button class="u st-${u.status}" onclick="editU('${u.id}')">${esc(u.no)}<small>${esc(bld(u.bId).name.slice(0, 12))}</small></button>`).join('')}</div>`;
   if (tab === 'c') body = `<button class="btn" onclick="editC()">+ إدخال عقد جديد</button>` + S.contracts.map(c => `<div class="card" onclick="editC('${c.id}')"><b>عقد ${esc(c.no)} — ${esc(c.tenant)}</b><div class="muted">${esc(unitLabel(unit(c.unitId)))} · ينتهي ${fmtD(c.end)} · ${c.signed ? 'موقّع ✅' : 'غير موقّع'}</div></div>`).join('');
-  if (tab === 's') body = `<div class="row" style="margin-bottom:8px"><span class="muted sp">صلاحية الخزنة: ${S.users.filter(u => u.vault).length} من ${S.vaultLimit || 3}</span><button class="btn sm sec" onclick="setVaultLimit()">تغيير الحد</button></div>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.attManager ? ' · 📋 مسؤول الحضور' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
+  if (tab === 's') body = (CLOUD ? `<div class="card" id="srvcard"><b>🖥 الخادم</b><div class="muted" id="srvinfo">اضغط «فحص» لمعرفة الإصدار</div><div class="row" style="gap:8px;margin-top:8px"><button class="btn sm sec sp" onclick="serverCheck()">فحص التحديثات</button><button class="btn sm sp" onclick="serverUpdate()">تحديث الخادم</button></div></div>` : '') + `<div class="row" style="margin-bottom:8px"><span class="muted sp">صلاحية الخزنة: ${S.users.filter(u => u.vault).length} من ${S.vaultLimit || 3}</span><button class="btn sm sec" onclick="setVaultLimit()">تغيير الحد</button></div>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.attManager ? ' · 📋 مسؤول الحضور' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
   if (tab === 'p') body = `<div class="card"><table>${S.custody.map((n, i) => `<tr><td>${esc(n)}</td><td style="width:110px"><input type="number" value="${S.prices[n] || 0}" onchange="S.prices['${n.replace(/'/g, '')}']=+this.value;save()"></td></tr>`).join('')}</table></div>
     <div class="row"><input id="newc" placeholder="بند عهدة جديد"><button class="btn sm" onclick="addCustody()">إضافة</button></div>`;
   $('#app').innerHTML = hdr('الإعدادات') + `<div class="wrap"><div class="tabs" style="flex-wrap:wrap">${T('b', 'العمائر')}${T('u', 'الوحدات')}${T('c', 'العقود')}${ME.keyMaster ? T('s', 'المستخدمون') : ''}${T('p', 'الأسعار')}</div>${body}</div>`;
@@ -1068,6 +1068,21 @@ function bio(title) {
     A.authenticate(title);
   });
 }
+window.serverCheck = async () => {
+  if (!navigator.onLine) return toast('يحتاج اتصالاً بالإنترنت');
+  const el = () => document.getElementById('srvinfo'); if (el()) el().textContent = 'جاري الفحص…';
+  const r = await api('serverInfo').catch(() => null);
+  if (!el()) return;
+  if (!r || !r.ok) { el().textContent = (r && r.error === 'unknown_action') ? 'الخادم قديم — يحتاج تحديثاً يدوياً لمرة واحدة' : ((r && r.error) || 'تعذّر الاتصال'); return; }
+  el().innerHTML = `الإصدار الحالي: <b>${esc(r.version)}</b>` + (r.latest ? ` · المتاح في GitHub: <b>${esc(r.latest)}</b>${r.latest !== r.version ? ' <span style="color:#e0a040">— يوجد تحديث</span>' : ' ✅'}` : '') + (r.error ? `<br><span class="bad">${esc(r.error)}</span>` : '');
+};
+window.serverUpdate = async () => {
+  if (!navigator.onLine) return toast('يحتاج اتصالاً بالإنترنت');
+  toast('جاري تحديث الخادم… (قد يستغرق 20 ثانية)', 20000);
+  const r = await api('serverUpdate').catch(() => null);
+  if (!r || !r.ok) return modal(`<h2 class="bad">لم يتم التحديث</h2><p>${esc((r && (r.error === 'unknown_action' ? 'الخادم الحالي لا يدعم التحديث التلقائي بعد — يحتاج إعداداً لمرة واحدة من الكمبيوتر' : r.error)) || 'تعذّر الاتصال')}</p>`);
+  toast(`تم تحديث الخادم إلى الإصدار ${r.version} ✅`, 5000); setTimeout(serverCheck, 4000);
+};
 window.setVaultLimit = () => {
   if (!ME.keyMaster) return toast('للمهندس عبدالرؤوف فقط');
   form('حد صلاحية الخزنة', [{ k: 'n', l: 'عدد الأشخاص المسموح لهم بالخزنة', v: S.vaultLimit || 3, t: 'number' }],

@@ -9,6 +9,10 @@ var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var MAX_ACC = 35;    // متر — أضعف دقة GPS مقبولة عند الحضور
 var TOKEN_DAYS = 30;
+var SERVER_VERSION = '2.1';
+// التحديث التلقائي: الخادم يجلب أحدث كود من GitHub وينشر نفسه (يحتاج تفعيل Apps Script API مرة واحدة)
+var GH_REPO = 'abdr5381-lang/alrusais-pro';
+var DEPLOY_ID = 'AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR';
 var APP_NAME = 'شركة منصور الرصيص';
 
 /* ============ التهيئة ============ */
@@ -20,6 +24,7 @@ function setup() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'attendanceTick') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('attendanceTick').timeBased().everyMinutes(5).create();
   Logger.log('رصيد الإيميلات المتبقي اليوم: ' + MailApp.getRemainingDailyQuota());
+  try { var st = selfUpdateCheck_(); Logger.log('التحديث التلقائي: ' + (st.ok ? 'جاهز ✅' : st.error)); } catch (e) { Logger.log('التحديث التلقائي غير مفعّل: ' + e.message); }
   Logger.log('جاهز ✅ ملف البيانات: ' + ss.getUrl());
 }
 
@@ -198,7 +203,7 @@ function locked_(f) {
 /* ============ العمليات ============ */
 var ACTIONS = {};
 
-ACTIONS.ping = function () { return { ok: true, now: Date.now() }; };
+ACTIONS.ping = function () { return { ok: true, now: Date.now(), version: SERVER_VERSION }; };
 ACTIONS.ping.open = true;
 
 ACTIONS.login = function (req) {
@@ -844,3 +849,49 @@ function waVerifyAssertion_(uid, wa, nonce) {
   if (ad.count > k.signCount) pk.sh.getRange(k.row, 5).setValue(ad.count);
   return { credId: k.credId, cloned: cloned };
 }
+
+/* ============ التحديث التلقائي للخادم من GitHub ============ */
+function ghFile_(path) {
+  var r = UrlFetchApp.fetch('https://api.github.com/repos/' + GH_REPO + '/contents/' + path + '?ref=main&t=' + Date.now(),
+    { headers: { Accept: 'application/vnd.github.raw' }, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('تعذّر جلب ' + path + ' من GitHub (' + r.getResponseCode() + ')');
+  return r.getContentText('UTF-8');
+}
+function scriptApi_(method, path, body) {
+  var opt = { method: method, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, contentType: 'application/json', muteHttpExceptions: true };
+  if (body) opt.payload = JSON.stringify(body);
+  var r = UrlFetchApp.fetch('https://script.googleapis.com/v1/projects/' + ScriptApp.getScriptId() + path, opt), code = r.getResponseCode(), txt = r.getContentText();
+  if (code >= 300) {
+    if (/has not been used|disabled|SERVICE_DISABLED|User has not enabled/i.test(txt)) throw new Error('فعّل Apps Script API من script.google.com/home/usersettings');
+    if (code === 403 || code === 401) throw new Error('صلاحيات التحديث غير مفعّلة — شغّل setup مرة واحدة');
+    throw new Error('Apps Script API (' + code + ')');
+  }
+  return txt ? JSON.parse(txt) : {};
+}
+function verOf_(src) { var m = String(src).match(/var SERVER_VERSION = '([^']+)'/); return m ? m[1] : null; }
+function selfUpdateCheck_() {
+  scriptApi_('get', '/content');
+  return { ok: true };
+}
+ACTIONS.serverInfo = function (req, s) {
+  if (s.kind !== 'staff' || !s.me.keyMaster) return { ok: false, error: 'للمهندس عبدالرؤوف فقط' };
+  var latest = null, err = null;
+  try { latest = verOf_(ghFile_('server/Code.gs')); } catch (e) { err = e.message; }
+  return { ok: true, version: SERVER_VERSION, latest: latest, error: err };
+};
+ACTIONS.serverUpdate = function (req, s) {
+  if (s.kind !== 'staff' || !s.me.keyMaster) return { ok: false, error: 'للمهندس عبدالرؤوف فقط' };
+  try {
+    var src = ghFile_('server/Code.gs'), ver = verOf_(src);
+    // فحوصات أمان قبل الاستبدال: نفس المشروع، ويحوي دوال التحديث نفسها حتى لا ينقطع التحديث مستقبلاً
+    if (!ver || src.indexOf('ACTIONS.serverUpdate') < 0 || src.indexOf('function doPost') < 0) return { ok: false, error: 'الكود في GitHub غير مكتمل — لم يُحدَّث شيء' };
+    var cur = scriptApi_('get', '/content'), files = cur.files || [], found = false;
+    files.forEach(function (f) { if (f.type === 'SERVER_JS' && (f.name === 'Code' || f.name === 'الرمز')) { f.source = src; found = true; } });
+    if (!found) { var js = files.filter(function (f) { return f.type === 'SERVER_JS'; }); if (js.length !== 1) return { ok: false, error: 'تعذّر تحديد ملف الكود في المشروع' }; js[0].source = src; }
+    try { var man = ghFile_('server/appsscript.json'); files.forEach(function (f) { if (f.type === 'JSON' && f.name === 'appsscript') f.source = man; }); } catch (e) { }
+    scriptApi_('put', '/content', { files: files.map(function (f) { return { name: f.name, type: f.type, source: f.source }; }) });
+    var v = scriptApi_('post', '/versions', { description: 'تحديث تلقائي ' + ver + ' — ' + riyadh_('yyyy-MM-dd HH:mm') });
+    scriptApi_('put', '/deployments/' + DEPLOY_ID, { deploymentConfig: { versionNumber: v.versionNumber, manifestFileName: 'appsscript', description: 'الإصدار ' + ver } });
+    return { ok: true, from: SERVER_VERSION, version: ver, versionNumber: v.versionNumber };
+  } catch (e) { return { ok: false, error: e.message }; }
+};
