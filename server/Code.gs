@@ -7,6 +7,7 @@
 
 var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports'];
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
+var MAX_ACC = 35;    // متر — أضعف دقة GPS مقبولة عند الحضور
 var TOKEN_DAYS = 30;
 var APP_NAME = 'شركة منصور الرصيص';
 
@@ -286,7 +287,10 @@ ACTIONS.push = function (req, s) {
         ok = false; // تصدر من الخادم فقط
       } else if (x.type === 'attendance') {
         var res = attendanceCheck_(x, s);
-        if (res.ok) { x.data = res.data; ok = true; } else { x.reason = res.error; }
+        if (res.ok) {
+          x.data = res.data; ok = true;
+          if (res.bindUser) accepted.push({ type: 'users', id: res.bindUser.id, data: res.bindUser }); // ربط الجوال بالموظف عند أول حضور
+        } else { x.reason = res.error; }
       } else if (x.type === 'marketers') {
         ok = !!s.me.keyMaster;
       } else if (x.type === 'users') {
@@ -328,6 +332,27 @@ function attendanceCheck_(x, s) {
   var prof = findRecord_('marketers', s.me.id);
   if (!prof || prof.lat == null || prof.lng == null) return { ok: false, error: 'لم يُحدَّد موقع عملك بعد' };
   var now = Date.now(), d = x.data, n = Number(d.shift) === 2 ? 2 : 1, today = riyadh_('yyyy-MM-dd');
+  // ===== طبقة الأمان: رمز لمرة واحدة + سلامة الجهاز + ربط الجوال + شبكة الموقع =====
+  var sec = d.sec;
+  if (!sec || !d.nonce) return { ok: false, error: 'حدّث التطبيق إلى الإصدار 1.9 أو أحدث' };
+  var cache = CacheService.getScriptCache(), nk = 'nonce_' + s.me.id + '_' + String(d.nonce);
+  if (!cache.get(nk)) return { ok: false, error: 'انتهت صلاحية الطلب — أعد المحاولة' };
+  cache.remove(nk);
+  if (sec.mock) return { ok: false, error: 'تم اكتشاف موقع وهمي (Fake GPS) — أغلق تطبيق تزييف الموقع' };
+  if (sec.root) return { ok: false, error: 'الجوال مكسور الحماية (Root) — التسجيل منه غير مسموح' };
+  if (sec.emu) return { ok: false, error: 'التسجيل من محاكي غير مسموح' };
+  var dev = String(d.deviceId || '');
+  if (!dev) return { ok: false, error: 'تعذّر التعرف على الجوال' };
+  if (s.me.deviceId && s.me.deviceId !== dev) return { ok: false, error: 'هذا الجوال غير معتمد لحسابك — تواصل مع المهندس عبدالرؤوف' };
+  var bss = (prof.bssids || []).map(function (b) { return String(b).trim().toLowerCase(); }).filter(Boolean);
+  if (bss.length && bss.indexOf(String(sec.bssid || '').toLowerCase()) < 0) return { ok: false, error: 'يجب الاتصال بشبكة Wi-Fi موقع العمل' };
+  var flags = [];
+  if (sec.vpn) flags.push('vpn');
+  if (sec.dev) flags.push('dev');
+  if (sec.adb) flags.push('adb');
+  var secRec = { flags: flags, bssid: sec.bssid || null, ssid: sec.ssid || null, model: String(sec.model || '').slice(0, 60), app: String(sec.app || '').slice(0, 20), dev: dev };
+  var bindUser = null;
+  if (!s.me.deviceId) { bindUser = JSON.parse(JSON.stringify(s.me)); bindUser.deviceId = dev; }
   if (d.date !== today) return { ok: false, error: 'تاريخ الجوال غير صحيح — اضبط التاريخ والوقت تلقائياً' };
   if (x.id !== 'att_' + s.me.id + '_' + today + '_' + n) return { ok: false, error: 'غير مسموح' };
   var sh = shiftOf_(prof, n), cur = findRecord_('attendance', x.id);
@@ -337,9 +362,12 @@ function attendanceCheck_(x, s) {
     if (nowM < st - 30) return { ok: false, error: 'لم يبدأ وقت الحضور بعد (يبدأ قبل ' + sh.start + ' بـ 30 دقيقة)' };
     if (nowM > st + 5) return { ok: false, error: 'أُقفل الحضور — مسموح حتى 5 دقائق بعد ' + sh.start };
     if (!d.inGps || !d.inPhoto) return { ok: false, error: 'الحضور يحتاج الموقع والصورة' };
+    if (!d.inLive || d.inLive.passed !== true) return { ok: false, error: 'لم يجتز التحقق من الوجه الحي' };
+    if (Number(d.inGps.acc) > MAX_ACC) return { ok: false, error: 'دقة GPS ضعيفة (±' + Math.round(d.inGps.acc) + ' م) — اقترب من نافذة أو مكان مكشوف وأعد المحاولة' };
     var dist = distM_(d.inGps, { lat: Number(prof.lat), lng: Number(prof.lng) });
     if (dist > GEO_RADIUS) return { ok: false, error: 'أنت خارج موقع العمل (' + Math.round(dist) + ' م)' };
-    return { ok: true, data: { id: x.id, userId: s.me.id, date: today, shift: n, inAt: now, inGps: d.inGps, inDist: Math.round(dist * 10) / 10, inPhoto: d.inPhoto,
+    return { ok: true, bindUser: bindUser, data: { id: x.id, userId: s.me.id, date: today, shift: n, inAt: now, inGps: d.inGps, inDist: Math.round(dist * 10) / 10, inPhoto: d.inPhoto,
+      inSec: secRec, inLive: { challenges: (d.inLive.challenges || []).slice(0, 4), ms: Number(d.inLive.ms) || null, engine: String(d.inLive.engine || '').slice(0, 20) },
       shiftStart: sh.start, shiftEnd: sh.end, outAt: null, outGps: null } };
   }
   if (cur.outAt) return { ok: false, error: 'سُجّل الانصراف لهذه الفترة مسبقاً' };
@@ -347,10 +375,17 @@ function attendanceCheck_(x, s) {
   var enO = hm_(cur.shiftEnd || sh.end);
   if (enO != null && cur.date === today && hm_(riyadh_('HH:mm')) > enO + 30) return { ok: false, error: 'انتهت مهلة الانصراف (30 دقيقة بعد ' + (cur.shiftEnd || sh.end) + ')' };
   if (cur.date !== today) return { ok: false, error: 'انتهت مهلة الانصراف' };
-  cur.outAt = now; cur.outGps = d.outGps;
+  cur.outAt = now; cur.outGps = d.outGps; cur.outSec = secRec;
   cur.outDist = Math.round(distM_(d.outGps, { lat: Number(prof.lat), lng: Number(prof.lng) }) * 10) / 10;
   return { ok: true, data: cur };
 }
+
+ACTIONS.attNonce = function (req, s) {
+  if (s.kind !== 'staff' || s.me.role !== 'marketing') return { ok: false, error: 'غير مسموح' };
+  var nonce = Utilities.getUuid().replace(/-/g, '');
+  CacheService.getScriptCache().put('nonce_' + s.me.id + '_' + nonce, '1', 180);
+  return { ok: true, nonce: nonce, now: Date.now() };
+};
 
 ACTIONS.setCreds = function (req, s) {
   if (s.kind !== 'staff') return { ok: false, error: 'غير مسموح' };
@@ -464,7 +499,8 @@ function attendanceTickRun_() {
       var rws = g.list.map(function (u) {
         var a = null;
         atts.forEach(function (x) { if (x.userId === u.id && x.date === date && (Number(x.shift) || 1) === g.n) a = x; });
-        var r = { userId: u.id, name: u.name, inAt: a ? a.inAt : null, outAt: a ? a.outAt : null, inDist: a ? a.inDist : null, inPhoto: a ? a.inPhoto : null };
+        var r = { userId: u.id, name: u.name, inAt: a ? a.inAt : null, outAt: a ? a.outAt : null, inDist: a ? a.inDist : null, inPhoto: a ? a.inPhoto : null,
+          flags: a ? [].concat((a.inSec && a.inSec.flags) || [], (a.outSec && a.outSec.flags) || []).filter(function (f, i, arr) { return arr.indexOf(f) === i; }) : [] };
         if (!a) r.status = 'absent';
         else if (g.kind === 'in') {
           var im = hm_(hhmmOf_(a.inAt)); if (im < g.st - 60) im += 1440;
@@ -504,10 +540,12 @@ function mailReport_(r, to) {
     if (b) { var k = 'p' + (n++); imgs[k] = b; img = '<img src="cid:' + k + '" width="90" height="90" style="object-fit:cover;border-radius:8px">'; }
     return '<tr><td style="padding:6px;border-bottom:1px solid #ddd">' + img + '</td><td style="padding:6px;border-bottom:1px solid #ddd"><b>' + x.name + '</b></td>' +
       '<td style="padding:6px;border-bottom:1px solid #ddd;color:' + L[1] + '"><b>' + L[0] + extra + '</b></td>' +
-      '<td style="padding:6px;border-bottom:1px solid #ddd">' + (x.inAt ? 'حضور ' + hhmmOf_(x.inAt) : '—') + (x.outAt ? '<br>انصراف ' + hhmmOf_(x.outAt) : '') + (x.inDist != null ? '<br>' + x.inDist + ' م' : '') + '</td></tr>';
+      '<td style="padding:6px;border-bottom:1px solid #ddd">' + (x.inAt ? 'حضور ' + hhmmOf_(x.inAt) : '—') + (x.outAt ? '<br>انصراف ' + hhmmOf_(x.outAt) : '') + (x.inDist != null ? '<br>' + x.inDist + ' م' : '') + ((x.flags || []).length ? '<br><span style="color:#b54708">⚠ ' + x.flags.map(function (f) { return FLAG_AR[f] || f; }).join('، ') + '</span>' : '') + '</td></tr>';
   }).join('');
   var html = '<div dir="rtl" style="font-family:Tahoma,Arial;color:#0b1730"><h2 style="color:#a8823a">' + APP_NAME + '</h2><h3>' + title + '</h3>' +
     '<table style="border-collapse:collapse;width:100%">' + (trs || '<tr><td>لا يوجد موظفون</td></tr>') + '</table>' +
     '<p style="color:#777;font-size:12px">التوقيت من الخادم (الرياض) ولا يمكن تعديل السجلات. صدر الكشف: ' + hhmmOf_(r.createdAt) + '</p></div>';
   MailApp.sendEmail({ to: to.join(','), subject: title, htmlBody: html, inlineImages: imgs, name: APP_NAME });
 }
+
+var FLAG_AR = { vpn: 'VPN مفعّل', dev: 'خيارات المطوّر مفعّلة', adb: 'تصحيح USB مفعّل' };

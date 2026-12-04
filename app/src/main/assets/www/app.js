@@ -9,7 +9,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const fmtDT = d => { d = new Date(d); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
 const fmtD = d => d ? fmtDT(d).slice(0, 10) : '—';
 const money = n => (Math.round(n || 0)).toLocaleString('ar-SA') + ' ر.س';
-function toast(m) { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 2600); }
+function toast(m, ms) { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', ms || 2600); }
 window.toast = toast;
 
 /* ================= التخزين ================= */
@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '1.8 — كشوف الحضور للمسؤول';
+const APP_VERSION = '1.9 — الوجه الحي + كشف التلاعب';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -981,10 +981,43 @@ function shiftsOf(p) {
 }
 const shiftTxt = p => shiftsOf(p).map(x => `${x.start}–${x.end}`).join(' و ') || '—';
 let nativeFixWait = null;
-window.onNativeFix = (lat, lng, acc, err) => {
+window.onNativeFix = (lat, lng, acc, err, mock) => {
   const w = nativeFixWait; nativeFixWait = null; if (!w) return;
-  if (lat != null) { GPS = { lat, lng, acc, t: Date.now() }; w({ fix: GPS }); } else w({ err });
+  if (lat != null) { GPS = { lat, lng, acc, t: Date.now(), mock: !!mock }; w({ fix: GPS }); } else w({ err });
 };
+// ===== طبقة الأمان (من تطبيق الأندرويد) =====
+function secInfo() { try { return A && A.securityInfo ? JSON.parse(A.securityInfo()) : null; } catch (e) { return null; } }
+const FLAG_AR = { vpn: 'VPN مفعّل', dev: 'خيارات المطوّر مفعّلة', adb: 'تصحيح USB مفعّل' };
+const flagsTxt = f => (f && f.length ? `<span style="color:#e0a040">⚠ ${f.map(x => FLAG_AR[x] || x).join('، ')}</span>` : '');
+function deviceBlock(sec) {
+  if (!sec) return null;
+  if (sec.root) return 'الجوال مكسور الحماية (Root) — التسجيل منه غير مسموح';
+  if (sec.emu) return 'التسجيل من محاكي غير مسموح';
+  if (sec.mock) return 'تم اكتشاف موقع وهمي (Fake GPS) — أغلق تطبيق تزييف الموقع ثم أعد المحاولة';
+  return null;
+}
+let livenessWait = null;
+window.onLiveness = (ok, data, info, err) => { const w = livenessWait; livenessWait = null; if (w) w({ ok, data, info, err }); };
+function runLiveness() { return new Promise(res => { livenessWait = res; A.liveness(); }); }
+const LIVE_ERR = { cancel: 'أُلغي التحقق من الوجه', timeout: 'انتهى الوقت — أعد المحاولة في إضاءة جيدة', perm: 'اسمح للتطبيق باستخدام الكاميرا', camera: 'تعذّر فتح الكاميرا', capture: 'تعذّر التقاط الصورة', read: 'تعذّر قراءة الصورة' };
+function stampImage(dataUrl, lines) {
+  return new Promise(res => {
+    const im = new Image();
+    im.onload = () => {
+      const sc = Math.min(1, 1600 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+      c.width = Math.round(im.width * sc); c.height = Math.round(im.height * sc);
+      const g = c.getContext('2d'); g.drawImage(im, 0, 0, c.width, c.height);
+      const fs = Math.max(16, Math.round(c.width / 45)), bh = (lines.length + .6) * fs * 1.35;
+      g.fillStyle = 'rgba(11,23,48,.72)'; g.fillRect(0, c.height - bh, c.width, bh);
+      g.fillStyle = '#C9A45C'; g.fillRect(0, c.height - bh, c.width, 3);
+      g.font = `bold ${fs}px Tahoma, sans-serif`; g.fillStyle = '#fff'; g.textAlign = 'right'; g.direction = 'rtl';
+      lines.forEach((l, i) => g.fillText(l, c.width - fs * .6, c.height - bh + fs * 1.35 * (i + 1)));
+      res(c.toDataURL('image/jpeg', .72));
+    };
+    im.onerror = () => res(null);
+    im.src = dataUrl;
+  });
+}
 function browserFix() {
   return new Promise(res => {
     if (!navigator.geolocation) return res(null);
@@ -1039,7 +1072,7 @@ function marketingTeam() {
   ${ME.keyMaster ? `<button class="btn" style="margin:0 0 12px" onclick="marketerForm()">+ إضافة موظف</button>` : `<p class="muted">إضافة الموظفين وتعديل بياناتهم للمهندس عبدالرؤوف فقط.</p>`}
   ${L.map(u => { const p = prof(u.id); return `<div class="card" ${ME.keyMaster ? `onclick="marketerForm('${u.id}')"` : ''}>
     <b>${esc(u.name)}</b><div class="muted">${esc(u.user)}${p.phone ? ' · ' + esc(p.phone) : ''}</div>
-    <div class="muted">الدوام: ${esc(shiftTxt(p))} · ${p.lat != null ? `موقع العمل: ${esc(p.place || 'محدد')} (نطاق 20م)` : '<span class="bad">لم يُحدَّد موقع العمل</span>'}</div></div>`; }).join('') || '<p class="muted center">لا يوجد موظفون بعد</p>'}
+    <div class="muted">الدوام: ${esc(shiftTxt(p))} · ${p.lat != null ? `موقع العمل: ${esc(p.place || 'محدد')} (نطاق 20م)` : '<span class="bad">لم يُحدَّد موقع العمل</span>'}${(p.bssids || []).length ? ` · 📶 ${p.bssids.length} شبكة معتمدة` : ''}${u.deviceId ? ' · 📱 جوال مربوط' : ''}</div></div>`; }).join('') || '<p class="muted center">لا يوجد موظفون بعد</p>'}
   <p class="muted">سجلات الحضور والانصراف لا يعدّلها أحد، ويطّلع عليها مسؤول الحضور فقط (يحدده المهندس من المستخدمين).</p></div>`;
 }
 window.marketingTeam = marketingTeam;
@@ -1054,7 +1087,8 @@ window.marketerForm = id => {
     { k: 'phone', l: 'الجوال', v: p.phone }, { k: 'idNo', l: 'رقم الهوية (اختياري)', v: p.idNo }, { k: 'notes', l: 'ملاحظات', v: p.notes },
     { k: 's1Start', l: 'الفترة الأولى — من', v: p.s1Start, t: 'time' }, { k: 's1End', l: 'الفترة الأولى — إلى', v: p.s1End, t: 'time' },
     { k: 's2Start', l: 'الفترة الثانية — من (امسحها إن لم توجد)', v: p.s2Start, t: 'time' }, { k: 's2End', l: 'الفترة الثانية — إلى', v: p.s2End, t: 'time' },
-    { k: 'place', l: 'اسم موقع العمل', v: p.place }, { k: 'lat', l: 'خط العرض (اضغط زر الخريطة بالأسفل)', v: p.lat }, { k: 'lng', l: 'خط الطول', v: p.lng }],
+    { k: 'place', l: 'اسم موقع العمل', v: p.place }, { k: 'lat', l: 'خط العرض (اضغط زر الخريطة بالأسفل)', v: p.lat }, { k: 'lng', l: 'خط الطول', v: p.lng },
+    { k: 'bssids', l: 'شبكات Wi-Fi المعتمدة (اختياري — إن وُضعت يُشترط الاتصال بإحداها)', v: (p.bssids || []).join(', ') }],
   async o => {
     o.user = String(o.user || '').trim().toLowerCase();
     if (!o.name || !/^[a-z0-9._-]{3,}$/.test(o.user)) { toast('أكمل الاسم واسم الدخول (3 أحرف إنجليزية على الأقل)'); return false; }
@@ -1072,11 +1106,21 @@ window.marketerForm = id => {
     if (!id) S.users.push(rec);
     if (!S.marketers) S.marketers = [];
     if (!o.s1Start || !o.s1End) { toast('حدد الفترة الأولى'); return false; }
-    const pr = { id: rec.id, phone: o.phone, idNo: o.idNo, notes: o.notes, s1Start: o.s1Start, s1End: o.s1End, s2Start: o.s2Start || '', s2End: o.s2End || '', place: o.place,
+    const pr = { id: rec.id, phone: o.phone, idNo: o.idNo, notes: o.notes, s1Start: o.s1Start, s1End: o.s1End, s2Start: o.s2Start || '', s2End: o.s2End || '', place: o.place, bssids: String(o.bssids || '').split(/[,\s]+/).map(x => x.trim().toLowerCase()).filter(x => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(x)),
       lat: String(o.lat).trim() !== '' && !isNaN(parseFloat(o.lat)) ? parseFloat(o.lat) : null, lng: String(o.lng).trim() !== '' && !isNaN(parseFloat(o.lng)) ? parseFloat(o.lng) : null, placeAcc: prof(rec.id).placeAcc };
     const i = S.marketers.findIndex(x => x.id === rec.id); if (i >= 0) S.marketers[i] = pr; else S.marketers.push(pr);
-    toast('تم الحفظ ✅');
-  }, `<button class="btn sec" onclick="pickInto('#f_lat','#f_lng','موقع عمل الموظف')">📍 تحديد موقع العمل على الخريطة</button>` + (id && u.deviceId ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز</button>` : ''));
+    const long = [[o.s1Start, o.s1End], [o.s2Start, o.s2End]].filter(x => x[0] && x[1]).some(x => { let d = mins(x[1]) - mins(x[0]); if (d < 0) d += 1440; return d > 300; });
+    toast(long ? 'تم الحفظ ✅ — تنبيه: فترة أطول من 5 ساعات متصلة؛ المادة 101 من نظام العمل توجب راحة 30 دقيقة على الأقل' : 'تم الحفظ ✅', long ? 6000 : undefined);
+  }, `<button class="btn sec" onclick="pickInto('#f_lat','#f_lng','موقع عمل الموظف')">📍 تحديد موقع العمل على الخريطة</button><button class="btn sec" onclick="addWifiHere()">📶 إضافة شبكة Wi-Fi المتصل بها الآن</button>` + (id && u.deviceId ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز</button>` : ''));
+};
+window.addWifiHere = () => {
+  const s1 = secInfo();
+  if (!s1) return toast('متاح من تطبيق الأندرويد فقط');
+  if (!s1.bssid) return toast('الجوال غير متصل بشبكة Wi-Fi — أو صلاحية الموقع غير مفعّلة');
+  const el = document.querySelector('#f_bssids'); if (!el) return;
+  const cur = el.value.split(/[,\s]+/).filter(Boolean);
+  if (!cur.includes(s1.bssid)) cur.push(s1.bssid);
+  el.value = cur.join(', '); toast(`أُضيفت الشبكة ${s1.ssid || ''} (${s1.bssid})`);
 };
 window.setWorkHere = async id => {
   toast('جاري تحديد موقعك بدقة…');
@@ -1129,32 +1173,47 @@ window.checkIn = async (n = 1) => {
   if (p.lat == null) return toast('لم يُحدَّد موقع عملك بعد — تواصل مع الإدارة');
   if (myShift(n)) return toast('سُجّل حضورك لهذه الفترة مسبقاً');
   const dev = await attendanceGuard(); if (!dev) return;
+  if (!A.liveness || !A.securityInfo) return modal(`<h2 class="bad">حدّث التطبيق</h2><p>الحضور يحتاج الإصدار 1.9 أو أحدث (التحقق من الوجه الحي).</p>`);
+  const blk = deviceBlock(secInfo()); if (blk) return modal(`<h2 class="bad">⛔ جهاز غير آمن</h2><p>${blk}</p>`);
   if (!(await bio('بصمة الحضور'))) return toast('لم يتم التحقق بالبصمة');
-  const fP = freshFix(); // الموقع يُحدَّد أثناء فتح الكاميرا
-  const ph = await liveCamera('صورة الحضور — وجّه الكاميرا لوجهك', [`حضور: ${ME.name}`, p.place || ''], 'user');
-  if (!ph) return;
+  const fP = freshFix(); // الموقع يُحدَّد أثناء التحقق من الوجه
+  const lv = await runLiveness();
+  if (!lv.ok) return toast(LIVE_ERR[lv.err] || 'لم يجتز التحقق من الوجه الحي');
   toast('جاري التحقق من موقعك…');
   const f = await fP; if (!f) return;
+  const sec = secInfo() || {}; sec.mock = !!(sec.mock || f.mock);
+  const blk2 = deviceBlock(sec); if (blk2) return modal(`<h2 class="bad">⛔ جهاز غير آمن</h2><p>${blk2}</p>`);
   const d = dist(f, { lat: +p.lat, lng: +p.lng });
   if (d > 20) return modal(`<h2 class="bad">⛔ خارج موقع العمل</h2><p>المسافة عن موقع العمل: <b>${Math.round(d)} م</b> — المسموح 20 م فقط.<br>دقة GPS الحالية: ±${Math.round(f.acc)} م</p>`);
+  if (f.acc > 35) return modal(`<h2 class="bad">📍 دقة الموقع ضعيفة</h2><p>الدقة الحالية ±${Math.round(f.acc)} م والمطلوب 35 م أو أفضل. اقترب من نافذة أو باب وأعد المحاولة.</p>`);
+  const bss = (p.bssids || []).map(x => String(x).toLowerCase());
+  if (bss.length && !bss.includes(String(sec.bssid || '').toLowerCase())) return modal(`<h2 class="bad">📶 شبكة غير معتمدة</h2><p>يجب أن يكون الجوال متصلاً بشبكة Wi-Fi موقع العمل.</p>`);
   toast('جاري تسجيل الحضور…');
+  const data = await stampImage(lv.data, [fmtDT(Date.now()), `GPS: ${f.lat.toFixed(6)}, ${f.lng.toFixed(6)} (±${Math.round(f.acc)}م)`, `حضور: ${ME.name}`, `✓ وجه حي (${(lv.info.challenges || []).length} تحدٍّ)`, p.place || '']);
+  if (!data) return toast('تعذّر تجهيز الصورة');
+  const ph = { data, gps: f, at: Date.now() };
   const pid = await storePhoto(ph);
   const up = await api('upPhoto', { id: pid, data: ph.data });
   if (!up || !up.ok) return toast('تعذّر رفع الصورة — حاول مرة أخرى');
   pendingPhotos = pendingPhotos.filter(x => x !== pid); await kvSet('pendingPhotos', pendingPhotos);
-  const r = await api('push', { records: [{ type: 'attendance', id: attId(n), data: { userId: ME.id, date: todayStr(), shift: n, inGps: { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) }, inPhoto: pid } }] });
+  const nn = await api('attNonce'); if (!nn || !nn.ok) return toast((nn && nn.error) || 'تعذّر الاتصال بالخادم');
+  const r = await api('push', { records: [{ type: 'attendance', id: attId(n), data: { userId: ME.id, date: todayStr(), shift: n, inGps: { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) }, inPhoto: pid,
+    inLive: lv.info, sec, nonce: nn.nonce, deviceId: dev } }] });
   if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || (r && r.error) || 'تعذّر تسجيل الحضور');
-  if (!ME.deviceId) { const b = await api('bindDevice', { deviceId: dev }); if (b && b.ok) { Object.assign(ME, b.user); SNAP['users|' + ME.id] = JSON.stringify(cleanRec('users', ME)); } }
   await sync(true); toast('تم تسجيل الحضور ✅'); marketingHome();
 };
 window.checkOut = async (n = 1) => {
   const t = myShift(n); if (!t) return toast('لم يُسجَّل حضورك لهذه الفترة');
   const dev = await attendanceGuard(); if (!dev) return;
+  if (!A.securityInfo) return modal(`<h2 class="bad">حدّث التطبيق</h2><p>الانصراف يحتاج الإصدار 1.9 أو أحدث.</p>`);
   if (!(await bio('بصمة الانصراف'))) return toast('لم يتم التحقق بالبصمة');
   toast('جاري تحديد موقعك…');
   const f = await freshFix(); if (!f) return;
+  const sec = secInfo() || {}; sec.mock = !!(sec.mock || f.mock);
+  const blk = deviceBlock(sec); if (blk) return modal(`<h2 class="bad">⛔ جهاز غير آمن</h2><p>${blk}</p>`);
   toast('جاري تسجيل الانصراف…');
-  const r = await api('push', { records: [{ type: 'attendance', id: t.id, data: { userId: ME.id, date: t.date, shift: n, outGps: { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) } } }] });
+  const nn = await api('attNonce'); if (!nn || !nn.ok) return toast((nn && nn.error) || 'تعذّر الاتصال بالخادم');
+  const r = await api('push', { records: [{ type: 'attendance', id: t.id, data: { userId: ME.id, date: t.date, shift: n, outGps: { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) }, sec, nonce: nn.nonce, deviceId: dev } }] });
   if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || (r && r.error) || 'تعذّر تسجيل الانصراف');
   await sync(true); toast('تم تسجيل الانصراف ✅'); marketingHome();
 };
@@ -1173,7 +1232,7 @@ function attendanceReport() {
       const st = mins(a.shiftStart || sh.start), en = mins(a.shiftEnd || sh.end), iD = new Date(a.inAt), inM = iD.getHours() * 60 + iD.getMinutes();
       const late = st != null && inM > st ? inM - st : 0;
       let early = 0; if (a.outAt && en != null) { const o = new Date(a.outAt), oM = o.getHours() * 60 + o.getMinutes(); if (oM < en) early = en - oM; }
-      return `<tr><td>${esc(u.name)}</td><td>${label}</td><td>${hhmm(a.inAt)}${late ? `<br><small class="bad">تأخير ${late} د</small>` : ''}</td><td>${a.outAt ? hhmm(a.outAt) : '<span class="muted">—</span>'}${early ? `<br><small class="bad">مبكر ${early} د</small>` : ''}</td><td>${a.inDist != null ? a.inDist + ' م' : ''}</td><td><button class="btn sm sec" onclick="showPhoto('${a.inPhoto}')">صورة</button></td></tr>`;
+      return `<tr><td>${esc(u.name)}</td><td>${label}</td><td>${hhmm(a.inAt)}${late ? `<br><small class="bad">تأخير ${late} د</small>` : ''}</td><td>${a.outAt ? hhmm(a.outAt) : '<span class="muted">—</span>'}${early ? `<br><small class="bad">مبكر ${early} د</small>` : ''}</td><td>${a.inDist != null ? a.inDist + ' م' : ''}${a.inLive ? '<br><small class="ok">✓ وجه حي</small>' : ''}${flagsTxt([].concat((a.inSec && a.inSec.flags) || [], (a.outSec && a.outSec.flags) || []).filter((v, i, r) => r.indexOf(v) === i)) ? '<br><small>' + flagsTxt([].concat((a.inSec && a.inSec.flags) || [], (a.outSec && a.outSec.flags) || []).filter((v, i, r) => r.indexOf(v) === i)) + '</small>' : ''}</td><td><button class="btn sm sec" onclick="showPhoto('${a.inPhoto}')">صورة</button></td></tr>`;
     }).join('');
   }).join('');
   return `<label>التاريخ</label><input type="date" value="${d}" onchange="attDate=this.value;attTab('day')">
@@ -1210,7 +1269,7 @@ function attCenter(tab = 'reports') {
       ${r.rows.map(x => { const s1 = st[x.status]; return `<div class="card row" style="gap:10px;align-items:center">
         ${x.inPhoto ? `<img data-ph="${esc(x.inPhoto)}" onclick="showPhoto('${esc(x.inPhoto)}')" style="width:64px;height:64px;object-fit:cover;border-radius:10px;background:#0003">` : '<div style="width:64px;height:64px;border-radius:10px;background:#0003"></div>'}
         <div class="sp"><b>${esc(x.name)}</b><div>${typeof s1 === 'function' ? s1(x) : s1}</div>
-        <div class="muted">${x.inAt ? 'حضور ' + hhmm(x.inAt) + (x.inDist != null ? ` (${x.inDist} م)` : '') : ''}${x.outAt ? ' · انصراف ' + hhmm(x.outAt) : ''}</div></div></div>`; }).join('') || '<p class="muted">لا يوجد موظفون في هذه الفترة</p>'}`;
+        <div class="muted">${x.inAt ? 'حضور ' + hhmm(x.inAt) + (x.inDist != null ? ` (${x.inDist} م)` : '') : ''}${x.outAt ? ' · انصراف ' + hhmm(x.outAt) : ''}</div>${flagsTxt(x.flags) ? `<div class="muted">${flagsTxt(x.flags)}</div>` : ''}</div></div>`; }).join('') || '<p class="muted">لا يوجد موظفون في هذه الفترة</p>'}`;
       setTimeout(async () => { for (const im of document.querySelectorAll('img[data-ph]')) { const d = await photoGet(im.dataset.ph); if (d && im.isConnected) im.src = d; } }, 0);
     }
   } else if (tab === 'day') body = attendanceReport();
