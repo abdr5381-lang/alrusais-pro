@@ -11,7 +11,16 @@ import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
+import android.os.SystemClock;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import org.json.JSONObject;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.core.location.LocationManagerCompat;
@@ -47,6 +56,8 @@ import androidx.webkit.WebViewAssetLoader;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FileInputStream;
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
@@ -59,6 +70,93 @@ public class MainActivity extends AppCompatActivity {
     private boolean pendingNativeLoc = false;
     private Location bestLoc = null;
     private boolean locRunning = false;
+    private boolean anyMock = false;
+
+    // شاشة كشف الحيوية — النتيجة تُرسل للواجهة
+    private final ActivityResultLauncher<Intent> livenessLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                Intent d = result.getData();
+                if (result.getResultCode() == RESULT_OK && d != null && d.getStringExtra(LivenessActivity.EXTRA_FILE) != null) {
+                    try {
+                        File f = new File(d.getStringExtra(LivenessActivity.EXTRA_FILE));
+                        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                        try (FileInputStream in = new FileInputStream(f)) { byte[] buf = new byte[16384]; int n; while ((n = in.read(buf)) > 0) bo.write(buf, 0, n); }
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                        String b64 = Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
+                        String info = d.getStringExtra(LivenessActivity.EXTRA_INFO);
+                        if (info == null) info = "{}";
+                        webView.evaluateJavascript("window.onLiveness&&window.onLiveness(true,'data:image/jpeg;base64," + b64 + "'," + info + ",null)", null);
+                    } catch (Exception e) {
+                        webView.evaluateJavascript("window.onLiveness&&window.onLiveness(false,null,null,'read')", null);
+                    }
+                } else {
+                    String err = d != null && d.getStringExtra(LivenessActivity.EXTRA_ERROR) != null ? d.getStringExtra(LivenessActivity.EXTRA_ERROR) : "cancel";
+                    webView.evaluateJavascript("window.onLiveness&&window.onLiveness(false,null,null,'" + err.replaceAll("[^a-z]", "") + "')", null);
+                }
+            });
+
+    private static boolean isMockLoc(Location l) {
+        if (l == null) return false;
+        if (Build.VERSION.SDK_INT >= 31) return l.isMock();
+        //noinspection deprecation
+        return l.isFromMockProvider();
+    }
+
+    // ===== مؤشرات أمان الجهاز =====
+    private JSONObject securityJson() {
+        JSONObject o = new JSONObject();
+        try {
+            boolean root = false;
+            for (String p : new String[]{"/system/bin/su", "/system/xbin/su", "/sbin/su", "/system/su", "/su/bin/su", "/data/local/xbin/su", "/data/local/bin/su", "/system/sd/xbin/su", "/system/app/Superuser.apk", "/data/adb/magisk", "/system/bin/.ext/su"}) {
+                if (new File(p).exists()) { root = true; break; }
+            }
+            String tags = Build.TAGS;
+            boolean testKeys = tags != null && tags.contains("test-keys");
+            String fp = Build.FINGERPRINT == null ? "" : Build.FINGERPRINT.toLowerCase();
+            String model = Build.MODEL == null ? "" : Build.MODEL.toLowerCase();
+            String hw = Build.HARDWARE == null ? "" : Build.HARDWARE.toLowerCase();
+            boolean emu = fp.startsWith("generic") || fp.contains("emulator") || fp.contains("sdk_gphone") || model.contains("emulator") || model.contains("android sdk built for")
+                    || hw.contains("goldfish") || hw.contains("ranchu") || hw.contains("vbox") || "google_sdk".equals(Build.PRODUCT);
+            int dev = Settings.Global.getInt(getContentResolver(), Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0);
+            int adb = Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, 0);
+            boolean vpn = false;
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                Network n = cm.getActiveNetwork();
+                NetworkCapabilities caps = n != null ? cm.getNetworkCapabilities(n) : null;
+                if (caps != null) vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+            }
+            String bssid = null, ssid = null;
+            try {
+                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                //noinspection deprecation
+                WifiInfo wi = wm != null ? wm.getConnectionInfo() : null;
+                if (wi != null) {
+                    bssid = wi.getBSSID();
+                    ssid = wi.getSSID();
+                    if ("02:00:00:00:00:00".equals(bssid)) bssid = null;
+                    if (ssid != null) ssid = ssid.replace("\"", "");
+                    if ("<unknown ssid>".equals(ssid)) ssid = null;
+                }
+            } catch (Exception ignored) { }
+            int boot = Settings.Global.getInt(getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+            o.put("root", root || testKeys);
+            o.put("emu", emu);
+            o.put("dev", dev == 1);
+            o.put("adb", adb == 1);
+            o.put("vpn", vpn);
+            o.put("mock", anyMock);
+            o.put("bssid", bssid == null ? JSONObject.NULL : bssid.toLowerCase());
+            o.put("ssid", ssid == null ? JSONObject.NULL : ssid);
+            o.put("boot", boot);
+            o.put("uptime", SystemClock.elapsedRealtime());
+            o.put("sdk", Build.VERSION.SDK_INT);
+            o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
+            o.put("app", BuildConfig.VERSION_NAME);
+        } catch (Exception ignored) { }
+        return o;
+    }
     private static final String CHANNEL_ID = "alrusais_alerts";
     private static final String START_URL = "https://appassets.androidplatform.net/assets/www/index.html";
 
@@ -165,7 +263,7 @@ public class MainActivity extends AppCompatActivity {
     // ===== تحديد الموقع من نظام أندرويد مباشرة (أدق وأضمن من موقع المتصفح) =====
     private void sendFix(Location l, String err) {
         final String js = l != null
-                ? "window.onNativeFix&&window.onNativeFix(" + l.getLatitude() + "," + l.getLongitude() + "," + (l.hasAccuracy() ? l.getAccuracy() : 999) + ",null)"
+                ? "window.onNativeFix&&window.onNativeFix(" + l.getLatitude() + "," + l.getLongitude() + "," + (l.hasAccuracy() ? l.getAccuracy() : 999) + ",null," + (anyMock || isMockLoc(l)) + ")"
                 : "window.onNativeFix&&window.onNativeFix(null,null,null,'" + err + "')";
         runOnUiThread(() -> webView.evaluateJavascript(js, null));
     }
@@ -178,6 +276,7 @@ public class MainActivity extends AppCompatActivity {
         if (locRunning) return;
         locRunning = true;
         bestLoc = null;
+        anyMock = false;
         final long t0 = System.currentTimeMillis();
         final Handler h = new Handler(Looper.getMainLooper());
         final LocationListener[] holder = new LocationListener[1];
@@ -202,6 +301,7 @@ public class MainActivity extends AppCompatActivity {
         };
         holder[0] = new LocationListener() {
             @Override public void onLocationChanged(@NonNull Location l) {
+                if (isMockLoc(l)) anyMock = true;
                 if (bestLoc == null || l.getAccuracy() <= bestLoc.getAccuracy()) bestLoc = l;
                 long el = System.currentTimeMillis() - t0;
                 // نكتفي بدقة 10 م أو أقل، أو أفضل قراءة بعد 8 ثوانٍ
@@ -411,6 +511,14 @@ public class MainActivity extends AppCompatActivity {
                     ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOC);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public String securityInfo() { return securityJson().toString(); }
+
+        @JavascriptInterface
+        public void liveness() {
+            runOnUiThread(() -> livenessLauncher.launch(new Intent(MainActivity.this, LivenessActivity.class)));
         }
 
         @JavascriptInterface
