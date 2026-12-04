@@ -863,7 +863,9 @@ function scriptApi_(method, path, body) {
   if (body) opt.payload = JSON.stringify(body);
   var r = UrlFetchApp.fetch('https://script.googleapis.com/v1/projects/' + ScriptApp.getScriptId() + path, opt), code = r.getResponseCode(), txt = r.getContentText();
   if (code >= 300) {
-    if (/has not been used|disabled|SERVICE_DISABLED|User has not enabled/i.test(txt)) throw new Error('فعّل Apps Script API من script.google.com/home/usersettings');
+    var gp = (txt.match(/project[= ](\d{6,})/) || [])[1];
+    if (/User has not enabled the Apps Script API/i.test(txt)) throw new Error('فعّل Apps Script API من script.google.com/home/usersettings');
+    if (/has not been used|SERVICE_DISABLED|it is disabled/i.test(txt)) throw new Error('Apps Script API غير مفعّل في مشروع Google Cloud' + (gp ? ' رقم ' + gp : '') + ' — ' + txt.slice(0, 160));
     if (code === 403 || code === 401) throw new Error('صلاحيات التحديث غير مفعّلة — شغّل setup مرة واحدة');
     throw new Error('Apps Script API (' + code + ')');
   }
