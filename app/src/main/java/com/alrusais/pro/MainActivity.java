@@ -86,13 +86,13 @@ public class MainActivity extends AppCompatActivity {
                         String b64 = Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
                         String info = d.getStringExtra(LivenessActivity.EXTRA_INFO);
                         if (info == null) info = "{}";
-                        webView.evaluateJavascript("window.onLiveness&&window.onLiveness(true,'data:image/jpeg;base64," + b64 + "'," + info + ",null)", null);
+                        MainActivity.this.webView.evaluateJavascript("window.onLiveness&&window.onLiveness(true,'data:image/jpeg;base64," + b64 + "'," + info + ",null)", null);
                     } catch (Exception e) {
-                        webView.evaluateJavascript("window.onLiveness&&window.onLiveness(false,null,null,'read')", null);
+                        MainActivity.this.webView.evaluateJavascript("window.onLiveness&&window.onLiveness(false,null,null,'read')", null);
                     }
                 } else {
                     String err = d != null && d.getStringExtra(LivenessActivity.EXTRA_ERROR) != null ? d.getStringExtra(LivenessActivity.EXTRA_ERROR) : "cancel";
-                    webView.evaluateJavascript("window.onLiveness&&window.onLiveness(false,null,null,'" + err.replaceAll("[^a-z]", "") + "')", null);
+                    MainActivity.this.webView.evaluateJavascript("window.onLiveness&&window.onLiveness(false,null,null,'" + err.replaceAll("[^a-z]", "") + "')", null);
                 }
             });
 
