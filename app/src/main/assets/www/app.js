@@ -30,11 +30,11 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '2.2 — دخول وخروج فوري';
+const APP_VERSION = '3.0 — الموارد البشرية والرواتب';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
-const MERGE_COLS = COLS.concat(['attendance', 'attReports', 'attRequests']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
+const MERGE_COLS = COLS.concat(['attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
 let SESSION = null, SNAP = {}, syncing = false, syncTimer = null, pendingPhotos = [], lastSyncOk = 0;
 
 let TIME_ANCHOR = null; // مرساة وقت الخادم (ساعة رتيبة لا يغيّرها المستخدم)
@@ -71,6 +71,7 @@ function mergeRemote(recs, skip) {
   for (const r of recs) {
     const key = r.type + '|' + r.id;
     if (skip && skip.has(key)) continue;
+    if (r.type === 'config' && r.id === 'hr') { if (!r.deleted && r.data) S.hrCfg = r.data.hr || r.data; continue; }
     if (r.type === 'config') { if (!r.deleted && r.data) { if (r.data.custody) S.custody = r.data.custody; if (r.data.prices) S.prices = r.data.prices; if (r.data.vaultLimit) S.vaultLimit = r.data.vaultLimit; } continue; }
     if (!MERGE_COLS.includes(r.type)) continue;
     const arr = S[r.type] || (S[r.type] = []); const i = arr.findIndex(x => x.id === r.id);
@@ -79,7 +80,11 @@ function mergeRemote(recs, skip) {
   }
   if (ME && ME.id) { const u = S.users.find(x => x.id === ME.id); if (u) ME = u; }
   // سجلات الحضور وكشوفه لا تبقى إلا عند مسؤول الحضور
-  if (ME && !ME.attManager) { S.attReports = []; if (ME.role !== 'marketing') { S.attendance = []; S.attRequests = []; } }
+  if (ME && !ME.attManager) {
+    S.attReports = []; if (ME.role !== 'marketing') S.attendance = [];
+    if (!isApprover(ME)) { S.attRequests = (S.attRequests || []).filter(r => r.userId === ME.id); S.spotChecks = (S.spotChecks || []).filter(r => r.userId === ME.id); }
+  }
+  if (ME && !(ME.keyMaster || ME.payroll)) { S.hrProfiles = (S.hrProfiles || []).filter(r => r.id === ME.id); S.payAdjust = (S.payAdjust || []).filter(r => r.userId === ME.id); }
   if (TENANT) { const c = S.contracts.find(x => x.id === TENANT.id); if (c) TENANT = c; }
 }
 async function sync(force) {
@@ -110,7 +115,7 @@ async function sync(force) {
     const now = snapshotMap(), skip = new Set();
     for (const k in now) if (now[k] !== start[k]) skip.add(k);
     mergeRemote(r.records || [], skip);
-    attAlerts();
+    attAlerts(); spotAlerts();
     S._since = r.now;
     SNAP = snapshotMap(); skip.forEach(k => { if (k in start) SNAP[k] = start[k]; else delete SNAP[k]; });
     await kvSet('snap', SNAP); await kvSet('state', S);
@@ -466,7 +471,8 @@ function notifications() {
   S.units.filter(u => u.status === 'vacant_check').forEach(u => { if (!u.lastCheck || now - u.lastCheck > 7 * D) out.push({ k: 'u' + u.id + (u.lastCheck || 0), t: 'تأخر مطابقة شقة شاغرة', b: unitLabel(u) }); });
   S.tickets.filter(t => t.status === 'closed' && now - t.closedAt < 7 * D).forEach(t => out.push({ k: 't' + t.id, t: 'اكتملت أعمال صيانة', b: `${unitLabel(unit(t.unitId))} — ${t.title}` }));
   S.inspections.filter(i => i.status === 'pending').forEach(i => out.push({ k: 'i' + i.id, t: 'مطابقة بانتظار الاعتماد', b: `${unitLabel(unit(i.unitId))} — ${user(i.by).name}` }));
-  if (ME && ME.attManager) (S.attRequests || []).filter(r => r.status === 'pending').forEach(r => out.push({ k: 'rq' + r.id, t: 'طلب بانتظار الاعتماد', b: `${user(r.userId).name || ''} — ${REQ_AR[r.kind] || r.kind} (${r.date})`, go: `openAttCenter(null,'requests')` }));
+  if (ME && isApprover(ME)) (S.attRequests || []).filter(r => r.status === 'pending' && canDecide(r)).forEach(r => out.push({ k: 'rq' + r.id + (r.step || 0), t: 'طلب بانتظار اعتمادك', b: `${user(r.userId).name || ''} — ${REQ_AR[r.kind] || r.kind} (${r.date})`, go: `view(hrCenter,'approvals')` }));
+  if (ME && (ME.keyMaster || ME.payroll)) docAlerts().forEach(a => out.push({ k: 'doc' + a.userId + a.key + a.date, t: `تنبيه انتهاء ${a.doc}`, b: `${a.name} — ${a.days < 0 ? 'منتهية' : 'باقي ' + a.days + ' يوم'} (${a.date})`, go: `view(hrCenter,'people')` }));
   if (ME && ME.attManager) (S.attReports || []).filter(r => now - (r.createdAt || 0) < 3 * D).forEach(r => out.push({ k: 'ar' + r.id, t: repTitle(r), b: repSummary(r), go: `openAttCenter('${r.id}')` }));
   return out;
 }
@@ -513,6 +519,7 @@ function home() {
     <button class="act" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشاغر الجاهز + واتساب</small></button>
     <button class="act" style="grid-column:span 2;min-height:90px" onclick="view(marketingTeam)">${hexIc('pending')}<b>الحضور والانصراف</b><small>الموظفون، الدوام، مواقع العمل</small></button>
     <button class="act" style="grid-column:span 2;min-height:70px" onclick="view(siteCodeView)">${hexIc('pending')}<b>رمز الموقع المتغيّر</b><small>يُعرض للموظفين عند الحضور — يتجدد كل 30 ثانية</small></button>
+    ${hrBtn(true)}
     ${ME.attManager ? `<button class="act gold" style="grid-column:span 2;min-height:90px" onclick="openAttCenter()">${hexIc('vault', true)}<b>كشوف الحضور والانصراف</b><small>للمسؤول فقط — ${(S.attReports || []).filter(r => r.date === todayStr()).length} كشف اليوم</small></button>` : ''}
   </div>
   </div>`;
@@ -756,7 +763,8 @@ function techHome() {
   ${L.map(t => `${ticketCard(t, false)}<div class="card" style="margin-top:-6px">
     ${t.status === 'open' ? `<button class="btn" onclick="arrived('${t.id}')">${ic('pin')} وصلت الموقع</button>` : `
      <label>القطع المستبدلة (إلزامي)</label><input id="pp_${t.id}" placeholder="مثال: خلاط مغسلة + ليّ">
-     <button class="btn grn" onclick="closeTicket('${t.id}')">📷 تصوير الإصلاح وإغلاق البلاغ</button>`}</div>`).join('') || '<p class="muted center">لا توجد مهام حالياً 👍</p>'}</div>`;
+     <button class="btn grn" onclick="closeTicket('${t.id}')">📷 تصوير الإصلاح وإغلاق البلاغ</button>`}</div>`).join('') || '<p class="muted center">لا توجد مهام حالياً 👍</p>'}
+  <button class="btn sec" onclick="view(myLog)">📋 طلباتي (إجازة / إضافي)</button><button class="btn sec" onclick="view(myPay)">💰 راتبي</button>${hrBtn()}</div>`;
 }
 window.arrived = async id => {
   const fix = await getFix(); if (!fix) return toast('فعّل GPS لتسجيل الوصول');
@@ -835,7 +843,7 @@ function settings(tab = 'b') {
     `<button class="btn" onclick="editB()">+ إضافة عمارة</button>`;
   if (tab === 'u') body = `<div class="units">${S.units.map(u => `<button class="u st-${u.status}" onclick="editU('${u.id}')">${esc(u.no)}<small>${esc(bld(u.bId).name.slice(0, 12))}</small></button>`).join('')}</div>`;
   if (tab === 'c') body = `<button class="btn" onclick="editC()">+ إدخال عقد جديد</button>` + S.contracts.map(c => `<div class="card" onclick="editC('${c.id}')"><b>عقد ${esc(c.no)} — ${esc(c.tenant)}</b><div class="muted">${esc(unitLabel(unit(c.unitId)))} · ينتهي ${fmtD(c.end)} · ${c.signed ? 'موقّع ✅' : 'غير موقّع'}</div></div>`).join('');
-  if (tab === 's') body = (CLOUD ? `<div class="card" id="srvcard"><b>🖥 الخادم</b><div class="muted" id="srvinfo">اضغط «فحص» لمعرفة الإصدار</div><div class="row" style="gap:8px;margin-top:8px"><button class="btn sm sec sp" onclick="serverCheck()">فحص التحديثات</button><button class="btn sm sp" onclick="serverUpdate()">تحديث الخادم</button></div></div>` : '') + `<div class="row" style="margin-bottom:8px"><span class="muted sp">صلاحية الخزنة: ${S.users.filter(u => u.vault).length} من ${S.vaultLimit || 3}</span><button class="btn sm sec" onclick="setVaultLimit()">تغيير الحد</button></div>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.attManager ? ' · 📋 مسؤول الحضور' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
+  if (tab === 's') body = (CLOUD ? `<div class="card" id="srvcard"><b>🖥 الخادم</b><div class="muted" id="srvinfo">اضغط «فحص» لمعرفة الإصدار</div><div class="row" style="gap:8px;margin-top:8px"><button class="btn sm sec sp" onclick="serverCheck()">فحص التحديثات</button><button class="btn sm sp" onclick="serverUpdate()">تحديث الخادم</button></div></div>` : '') + `<div class="row" style="margin-bottom:8px"><span class="muted sp">صلاحية الخزنة: ${S.users.filter(u => u.vault).length} من ${S.vaultLimit || 3}</span><button class="btn sm sec" onclick="setVaultLimit()">تغيير الحد</button></div>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.attManager ? ' · 📋 مسؤول الحضور' : ''}${u.payroll ? ' · 💰 الرواتب' : ''}${(u.approvals || []).length ? ' · ✅ معتمد طلبات' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
   if (tab === 'p') body = `<div class="card"><table>${S.custody.map((n, i) => `<tr><td>${esc(n)}</td><td style="width:110px"><input type="number" value="${S.prices[n] || 0}" onchange="S.prices['${n.replace(/'/g, '')}']=+this.value;save()"></td></tr>`).join('')}</table></div>
     <div class="row"><input id="newc" placeholder="بند عهدة جديد"><button class="btn sm" onclick="addCustody()">إضافة</button></div>`;
   $('#app').innerHTML = hdr('الإعدادات') + `<div class="wrap"><div class="tabs" style="flex-wrap:wrap">${T('b', 'العمائر')}${T('u', 'الوحدات')}${T('c', 'العقود')}${ME.keyMaster ? T('s', 'المستخدمون') : ''}${T('p', 'الأسعار')}</div>${body}</div>`;
@@ -869,9 +877,11 @@ window.editUser = id => { if (!ME.keyMaster) return toast('إدارة المست
     if (ME.id === id) ME = u; },
   id && u.deviceId ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز</button>` : ''); };
 function editUserCloud(id, u) {
-  form(id ? 'تعديل مستخدم' : 'مستخدم جديد', [{ k: 'name', l: 'الاسم', v: u.name }, { k: 'title', l: 'المسمى الوظيفي (اختياري)', v: u.title || '' }, { k: 'user', l: 'اسم الدخول (أحرف إنجليزية)', v: u.user }, { k: 'pin', l: id ? 'رمز سري جديد (اتركه فارغاً لإبقاء الحالي)' : 'الرمز السري (6 خانات على الأقل)', v: '' }, { k: 'role', l: 'الدور', v: u.role || 'inspector', opts: Object.entries(ROLES) }, { k: 'vault', l: 'صلاحية الخزنة', v: u.vault ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'vaultPin', l: id ? 'رمز خزنة جديد (اتركه فارغاً لإبقاء الحالي)' : 'رمز الخزنة (2FA)', v: '' }, { k: 'attManager', l: 'مسؤول الحضور (يستلم الكشوف ويطّلع عليها)', v: u.attManager ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'email', l: 'إيميل استلام كشوف الحضور (للمسؤول)', v: u.email || '', t: 'email' }],
+  form(id ? 'تعديل مستخدم' : 'مستخدم جديد', [{ k: 'name', l: 'الاسم', v: u.name }, { k: 'title', l: 'المسمى الوظيفي (اختياري)', v: u.title || '' }, { k: 'user', l: 'اسم الدخول (أحرف إنجليزية)', v: u.user }, { k: 'pin', l: id ? 'رمز سري جديد (اتركه فارغاً لإبقاء الحالي)' : 'الرمز السري (6 خانات على الأقل)', v: '' }, { k: 'role', l: 'الدور', v: u.role || 'inspector', opts: Object.entries(ROLES) }, { k: 'vault', l: 'صلاحية الخزنة', v: u.vault ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'vaultPin', l: id ? 'رمز خزنة جديد (اتركه فارغاً لإبقاء الحالي)' : 'رمز الخزنة (2FA)', v: '' }, { k: 'attManager', l: 'مسؤول الحضور (يستلم الكشوف ويطّلع عليها)', v: u.attManager ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }, { k: 'email', l: 'إيميل استلام الكشوف والتنبيهات', v: u.email || '', t: 'email' },
+    { k: 'approvals', l: 'صلاحية اعتماد الطلبات', v: (u.approvals || [])[0] || '', opts: [['', 'لا يعتمد'], ['supervisor', 'مشرف الصيانة (المستوى 1)'], ['ops', 'مدير العمليات (المستوى 2)'], ['hr', 'الموارد البشرية (المستوى 3)']] },
+    { k: 'payroll', l: 'مسؤول الرواتب (ملفات الموظفين والرواتب والسياسات)', v: u.payroll ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] }],
   async o => {
-    o.vault = !!o.vault; o.attManager = !!o.attManager; o.email = String(o.email || '').trim();
+    o.vault = !!o.vault; o.attManager = !!o.attManager; o.email = String(o.email || '').trim(); o.payroll = !!o.payroll; o.approvals = o.approvals ? [o.approvals] : [];
     if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) { toast('الإيميل غير صحيح'); return false; } o.user = String(o.user || '').trim().toLowerCase();
     if (!navigator.onLine) { toast('إدارة المستخدمين تحتاج اتصالاً بالإنترنت'); return false; }
     if (!o.name || !o.user) { toast('أكمل الاسم واسم الدخول'); return false; }
@@ -1017,10 +1027,28 @@ const mins = s => { const m = String(s || '').match(/^(\d{1,2}):(\d{2})/); retur
 const marketers = () => S.users.filter(u => u.role === 'marketing');
 const prof = id => (S.marketers || []).find(x => x.id === id) || {};
 const DEF_SHIFTS = { s1Start: '08:00', s1End: '13:00', s2Start: '16:00', s2End: '22:00' };
-function shiftsOf(p) {
-  const L = [{ n: 1, start: p.s1Start || p.shiftStart || '', end: p.s1End || p.shiftEnd || '' }, { n: 2, start: p.s2Start || '', end: p.s2End || '' }];
+// سياسة الدوام (من إعدادات الموارد البشرية): رمضان 6 ساعات — المادة 98، والعطل الرسمية، وفترة السماح
+const hrCfg = () => S.hrCfg || {};
+const isApprover = u => !!(u && (u.keyMaster || u.attManager || (u.approvals || []).length));
+const isHoliday = date => (hrCfg().holidays || []).some(h => date >= h.from && date <= (h.to || h.from));
+const inRamadan = date => { const r = hrCfg().ramadan; return !!(r && r.from && r.to && date >= r.from && date <= r.to); };
+const addMin = (t, m) => { let x = (mins(t) + m) % 1440; if (x < 0) x += 1440; return String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0'); };
+function shiftsOf(p, date) {
+  date = date || todayStr();
+  let L;
+  if (p.ramadanHours !== false && inRamadan(date)) {
+    if (p.ramS1Start && p.ramS1End) L = [{ n: 1, start: p.ramS1Start, end: p.ramS1End }, { n: 2, start: p.ramS2Start || '', end: p.ramS2End || '' }];
+    else { const s1 = p.s1Start || p.shiftStart || ''; L = [{ n: 1, start: s1, end: s1 ? addMin(s1, 360) : '' }]; }
+  } else L = [{ n: 1, start: p.s1Start || p.shiftStart || '', end: p.s1End || p.shiftEnd || '' }, { n: 2, start: p.s2Start || '', end: p.s2End || '' }];
   return L.filter(x => x.start && x.end);
 }
+// مواقع العمل المسموحة للموظف (موقع ثابت أو عدة مواقع) — مطابقة للخادم
+function mySites(p) {
+  const out = (p.siteIds || []).map(id => (S.sites || []).find(x => x.id === id)).filter(x => x && x.active !== false && x.lat != null);
+  if (!out.length && p.lat != null && p.lng != null) out.push({ id: 'p_' + p.id, name: p.place || 'موقع العمل', lat: p.lat, lng: p.lng, radius: 20, requireCode: !!p.requireCode });
+  return out;
+}
+const sitesTxt = p => { const L = mySites(p); return L.length ? L.map(x => `${esc(x.name)} (${+x.radius || 20}م)`).join('، ') : ''; };
 const shiftTxt = p => shiftsOf(p).map(x => `${x.start}–${x.end}`).join(' و ') || '—';
 let nativeFixWait = null;
 window.onNativeFix = (lat, lng, acc, err, mock) => {
@@ -1129,7 +1157,7 @@ function marketingTeam() {
   ${ME.keyMaster ? `<button class="btn" style="margin:0 0 12px" onclick="marketerForm()">+ إضافة موظف</button>` : `<p class="muted">إضافة الموظفين وتعديل بياناتهم للمهندس عبدالرؤوف فقط.</p>`}
   ${L.map(u => { const p = prof(u.id); return `<div class="card" ${ME.keyMaster ? `onclick="marketerForm('${u.id}')"` : ''}>
     <b>${esc(u.name)}</b><div class="muted">${esc(u.user)}${p.phone ? ' · ' + esc(p.phone) : ''}</div>
-    <div class="muted">الدوام: ${esc(shiftTxt(p))} · ${p.lat != null ? `موقع العمل: ${esc(p.place || 'محدد')} (نطاق 20م)` : '<span class="bad">لم يُحدَّد موقع العمل</span>'}${(p.bssids || []).length ? ` · 📶 ${p.bssids.length} شبكة معتمدة` : ''}${u.deviceId ? ' · 📱 جوال مربوط' : ''}</div></div>`; }).join('') || '<p class="muted center">لا يوجد موظفون بعد</p>'}
+    <div class="muted">الدوام: ${esc(shiftTxt(p))} · ${sitesTxt(p) ? `موقع العمل: ${sitesTxt(p)}` : p.mode === 'hq' ? 'المقر الرئيسي' : '<span class="bad">لم يُحدَّد موقع العمل</span>'}${(p.bssids || []).length ? ` · 📶 ${p.bssids.length} شبكة معتمدة` : ''}${u.deviceId ? ' · 📱 جوال مربوط' : ''}</div></div>`; }).join('') || '<p class="muted center">لا يوجد موظفون بعد</p>'}
   <p class="muted">سجلات الحضور والانصراف لا يعدّلها أحد، ويطّلع عليها مسؤول الحضور فقط (يحدده المهندس من المستخدمين).</p></div>`;
 }
 window.marketingTeam = marketingTeam;
@@ -1148,7 +1176,8 @@ window.marketerForm = id => {
     { k: 'bssids', l: 'شبكات Wi-Fi المعتمدة (اختياري — إن وُضعت يُشترط الاتصال بإحداها)', v: (p.bssids || []).join(', ') },
     { k: 'mode', l: 'نوع العمل', v: p.mode || 'field', opts: [['field', 'ميداني (جوال + GPS)'], ['hq', 'المقر الرئيسي (كمبيوتر + رمز الاستقبال)']] },
     { k: 'requireCode', l: 'اشتراط رمز الموقع المتغيّر عند الحضور', v: p.requireCode ? '1' : '', opts: [['', 'لا'], ['1', 'نعم']] },
-    { k: 'offDays', l: 'الإجازة الأسبوعية', v: (p.offDays || ['5']).join(','), opts: [['5', 'الجمعة'], ['5,6', 'الجمعة والسبت'], ['', 'لا يوجد']] }],
+    { k: 'offDays', l: 'الإجازة الأسبوعية', v: (p.offDays || ['5']).join(','), opts: [['5', 'الجمعة'], ['5,6', 'الجمعة والسبت'], ['', 'لا يوجد']] },
+    { k: 'ramS1Start', l: 'دوام رمضان — من (اختياري؛ الافتراضي 6 ساعات من بداية الفترة الأولى)', v: p.ramS1Start || '', t: 'time' }, { k: 'ramS1End', l: 'دوام رمضان — إلى', v: p.ramS1End || '', t: 'time' }],
   async o => {
     o.user = String(o.user || '').trim().toLowerCase();
     if (!o.name || !/^[a-z0-9._-]{3,}$/.test(o.user)) { toast('أكمل الاسم واسم الدخول (3 أحرف إنجليزية على الأقل)'); return false; }
@@ -1168,11 +1197,12 @@ window.marketerForm = id => {
     if (!o.s1Start || !o.s1End) { toast('حدد الفترة الأولى'); return false; }
     if ((o.requireCode || o.mode === 'hq') && !String(o.place || '').trim()) { toast('اكتب اسم موقع العمل — يُستخدم لرمز الموقع'); return false; }
     const pr = { id: rec.id, since: prof(rec.id).since || todayStr(), phone: o.phone, idNo: o.idNo, notes: o.notes, s1Start: o.s1Start, s1End: o.s1End, s2Start: o.s2Start || '', s2End: o.s2End || '', place: o.place, mode: o.mode === 'hq' ? 'hq' : 'field', requireCode: !!o.requireCode || o.mode === 'hq', offDays: String(o.offDays || '').split(',').filter(Boolean), bssids: String(o.bssids || '').split(/[,\s]+/).map(x => x.trim().toLowerCase()).filter(x => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(x)),
-      lat: String(o.lat).trim() !== '' && !isNaN(parseFloat(o.lat)) ? parseFloat(o.lat) : null, lng: String(o.lng).trim() !== '' && !isNaN(parseFloat(o.lng)) ? parseFloat(o.lng) : null, placeAcc: prof(rec.id).placeAcc };
+      lat: String(o.lat).trim() !== '' && !isNaN(parseFloat(o.lat)) ? parseFloat(o.lat) : null, lng: String(o.lng).trim() !== '' && !isNaN(parseFloat(o.lng)) ? parseFloat(o.lng) : null, placeAcc: prof(rec.id).placeAcc,
+      ramS1Start: o.ramS1Start || '', ramS1End: o.ramS1End || '', siteIds: [...document.querySelectorAll('.sitechk:checked')].map(x => x.value) };
     const i = S.marketers.findIndex(x => x.id === rec.id); if (i >= 0) S.marketers[i] = pr; else S.marketers.push(pr);
     const long = [[o.s1Start, o.s1End], [o.s2Start, o.s2End]].filter(x => x[0] && x[1]).some(x => { let d = mins(x[1]) - mins(x[0]); if (d < 0) d += 1440; return d > 300; });
     toast(long ? 'تم الحفظ ✅ — تنبيه: فترة أطول من 5 ساعات متصلة؛ المادة 101 من نظام العمل توجب راحة 30 دقيقة على الأقل' : 'تم الحفظ ✅', long ? 6000 : undefined);
-  }, `<button class="btn sec" onclick="pickInto('#f_lat','#f_lng','موقع عمل الموظف')">📍 تحديد موقع العمل على الخريطة</button><button class="btn sec" onclick="addWifiHere()">📶 إضافة شبكة Wi-Fi المتصل بها الآن</button>` + (id ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز / بصمة الجهاز</button><button class="btn sec" onclick="resetFaceOf('${id}')">إعادة تسجيل وجه الموظف</button>` : ''));
+  }, ((S.sites || []).length ? `<label>مواقع العمل المعتمدة (يمكن اختيار أكثر من موقع — إن اختيرت تُستخدم بدل الموقع أعلاه)</label><div class="card">${S.sites.filter(x => x.active !== false).map(x => `<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" class="sitechk" value="${esc(x.id)}" style="width:auto;margin:0" ${(p.siteIds || []).includes(x.id) ? 'checked' : ''}>${esc(x.name)} <small class="muted">(${+x.radius || 20} م)</small></label>`).join('')}</div>` : '') + `<button class="btn sec" onclick="pickInto('#f_lat','#f_lng','موقع عمل الموظف')">📍 تحديد موقع العمل على الخريطة</button><button class="btn sec" onclick="addWifiHere()">📶 إضافة شبكة Wi-Fi المتصل بها الآن</button>` + (id ? `<button class="btn sec" onclick="resetDev('${id}')">إلغاء ربط الجهاز / بصمة الجهاز</button><button class="btn sec" onclick="resetFaceOf('${id}')">إعادة تسجيل وجه الموظف</button>` : ''));
 };
 window.resetFaceOf = async id => {
   if (!ME.keyMaster) return;
@@ -1224,11 +1254,13 @@ async function marketingHome() {
   };
   $('#app').innerHTML = hdr('شركة منصور الرصيص', false) + `<div class="wrap">
   <div class="card"><b>${ic('pending')} دوام اليوم — ${todayStr()}</b>
-    <div class="muted">موقع العمل: ${p.lat != null ? esc(p.place || 'محدد') + ' — يجب أن تكون ضمن 20 متراً' : 'لم يُحدَّد بعد — تواصل مع الإدارة'}</div></div>
+    <div class="muted">موقع العمل: ${sitesTxt(p) || (p.mode === 'hq' ? 'المقر الرئيسي' : 'لم يُحدَّد بعد — تواصل مع الإدارة')}</div>${inRamadan(todayStr()) ? '<div class="muted">🌙 دوام رمضان (6 ساعات)</div>' : ''}</div>
+  ${spotBanner()}
   ${!A && CLOUD ? waCard() : ''}${offQueueN ? `<div class="card" style="border-color:var(--gold)">📴 ${offQueueN} بصمة محفوظة على الجهاز بانتظار الإنترنت</div>` : ''}
-  ${isOffDay(p) ? '<div class="card"><b>اليوم إجازة أسبوعية</b></div>' : ''}
+  ${isOffDay(p) ? '<div class="card"><b>اليوم إجازة أسبوعية</b></div>' : ''}${isHoliday(todayStr()) ? '<div class="card"><b>🎉 اليوم عطلة رسمية</b></div>' : ''}
   ${L.map(card).join('') || '<div class="card bad">لم يُحدَّد دوامك بعد — تواصل مع الإدارة</div>'}
-  <button class="btn sec" onclick="view(myLog)">📋 سجلي وطلباتي (تصحيح بصمة / استئذان)</button>
+  <button class="btn sec" onclick="view(myLog)">📋 سجلي وطلباتي (إجازة / استئذان / تصحيح / إضافي)</button>
+  <button class="btn sec" onclick="view(myPay)">💰 راتبي</button>${hrBtn()}
   <p class="muted center">الحضور متاح من قبل بداية الفترة بـ 30 دقيقة حتى 5 دقائق بعد بدايتها، والانصراف متاح حتى 30 دقيقة بعد نهايتها. يُحفظ بتوقيت الخادم ولا يمكن تعديله. دون إنترنت تُحفظ البصمة مشفّرة وتُرفع كطلب يعتمده المسؤول.</p></div>`;
 }
 window.marketingHome = marketingHome;
@@ -1247,7 +1279,7 @@ let attDate = null;
 function attendanceReport() {
   const d = attDate || todayStr(), recs = (S.attendance || []).filter(a => a.date === d);
   const rows = marketers().map(u => {
-    const p = prof(u.id), L = shiftsOf(p);
+    const p = prof(u.id), L = shiftsOf(p, d);
     if (!L.length) return `<tr><td>${esc(u.name)}</td><td colspan="5" class="muted">لم يُحدَّد الدوام</td></tr>`;
     return L.map(sh => {
       const a = recs.find(x => x.userId === u.id && (x.shift || 1) === sh.n);
@@ -1317,7 +1349,7 @@ window.exportAttendance = () => {
 };
 
 /* ================= الحضور 2.0: أندرويد (أصلي) + آيفون/كمبيوتر (ويب) + دون إنترنت ================= */
-const REQ_AR = { correction: 'تصحيح بصمة', leave: 'استئذان', offline: 'بصمة دون إنترنت' };
+const REQ_AR = { correction: 'تصحيح بصمة', leave: 'استئذان (ساعات)', offline: 'بصمة دون إنترنت', annual: 'إجازة سنوية', sick: 'إجازة مرضية', emergency: 'إجازة اضطرارية', overtime: 'عمل إضافي' };
 const ST_AR = { pending: '<span style="color:#e0a040">بانتظار الاعتماد</span>', approved: '<span class="ok">معتمد</span>', rejected: '<span class="bad">مرفوض</span>' };
 let offQueueN = 0, WA = null, WEB_NONCE = null;
 const te = s => new TextEncoder().encode(s);
@@ -1431,7 +1463,8 @@ async function uploadSelfie(lv, f, lines) {
 }
 window.checkIn = async (n = 1) => {
   const p = prof(ME.id), hq = p.mode === 'hq';
-  if (p.lat == null && !hq) return toast('لم يُحدَّد موقع عملك بعد — تواصل مع الإدارة');
+  const sites = mySites(p); let site = null;
+  if (!sites.length && !hq) return toast('لم يُحدَّد موقع عملك بعد — تواصل مع الإدارة');
   if (myShift(n)) return toast('سُجّل حضورك لهذه الفترة مسبقاً');
   if (!navigator.onLine) return offlinePunch('in', n);
   const g = await attGuard2(); if (!g) return;
@@ -1448,14 +1481,14 @@ window.checkIn = async (n = 1) => {
   let sec = null;
   if (!g.web) { sec = secInfo() || {}; sec.mock = !!(sec.mock || (f && f.mock)); const b2 = deviceBlock(sec); if (b2) return modal(`<h2 class="bad">⛔ جهاز غير آمن</h2><p>${b2}</p>`); }
   if (!hq) {
-    const d = dist(f, { lat: +p.lat, lng: +p.lng });
-    if (d > 20) return modal(`<h2 class="bad">⛔ خارج موقع العمل</h2><p>المسافة عن موقع العمل: <b>${Math.round(d)} م</b> — المسموح 20 م فقط.<br>دقة GPS الحالية: ±${Math.round(f.acc)} م</p>`);
+    const ns = sites.map(x => ({ x, d: dist(f, { lat: +x.lat, lng: +x.lng }) })).sort((a, b) => a.d - b.d)[0], d = ns.d, R = +ns.x.radius || 20; site = ns.x;
+    if (d > R) return modal(`<h2 class="bad">⛔ خارج موقع العمل</h2><p>أقرب موقع: <b>${esc(site.name)}</b> — المسافة <b>${Math.round(d)} م</b> والمسموح ${R} م فقط.<br>دقة GPS الحالية: ±${Math.round(f.acc)} م</p>`);
     if (f.acc > 35) return modal(`<h2 class="bad">📍 دقة الموقع ضعيفة</h2><p>الدقة الحالية ±${Math.round(f.acc)} م والمطلوب 35 م أو أفضل. اقترب من نافذة أو باب وأعد المحاولة.</p>`);
     if (!g.web) { const bss = (p.bssids || []).map(x => String(x).toLowerCase()); if (bss.length && !bss.includes(String(sec.bssid || '').toLowerCase())) return modal(`<h2 class="bad">📶 شبكة غير معتمدة</h2><p>يجب أن يكون الجوال متصلاً بشبكة Wi-Fi موقع العمل.</p>`); }
   }
-  const code = (p.requireCode || hq) ? await askSiteCode(p.place) : null;
+  const code = (p.requireCode || hq || (site && site.requireCode)) ? await askSiteCode(site ? site.name : p.place) : null;
   toast('جاري تسجيل الحضور…');
-  const pid = await uploadSelfie(lv, f, [fmtDT(Date.now()), f ? `GPS: ${f.lat.toFixed(6)}, ${f.lng.toFixed(6)} (±${Math.round(f.acc)}م)` : 'المقر الرئيسي', `حضور: ${ME.name}`, `✓ وجه حي (${(lv.info.challenges || []).length} تحدٍّ)`, p.place || '']);
+  const pid = await uploadSelfie(lv, f, [fmtDT(Date.now()), f ? `GPS: ${f.lat.toFixed(6)}, ${f.lng.toFixed(6)} (±${Math.round(f.acc)}م)` : 'المقر الرئيسي', `حضور: ${ME.name}`, `✓ وجه حي (${(lv.info.challenges || []).length} تحدٍّ)`, site ? site.name : (p.place || '')]);
   if (!pid) return;
   if (!g.web) { const nn = await api('attNonce'); if (!nn || !nn.ok) return toast((nn && nn.error) || 'تعذّر الاتصال بالخادم'); nonce = nn.nonce; }
   const data = { userId: ME.id, date: todayStr(), shift: n, inGps: f ? { lat: f.lat, lng: f.lng, acc: Math.round(f.acc) } : null, inPhoto: pid, inLive: lv.info, face: lv.descriptor, siteCode: code, nonce };
@@ -1535,30 +1568,17 @@ function myLog() {
   const recs = (S.attendance || []).filter(a => a.userId === ME.id).sort((a, b) => (b.inAt || 0) - (a.inAt || 0)).slice(0, 30);
   const reqs = (S.attRequests || []).filter(r => r.userId === ME.id).sort((a, b) => b.createdAt - a.createdAt);
   $('#app').innerHTML = hdr('سجلي وطلباتي') + `<div class="wrap">
-  <div class="row" style="gap:8px"><button class="btn sp" onclick="reqForm('correction')">✎ طلب تصحيح بصمة</button><button class="btn sec sp" onclick="reqForm('leave')">🕐 طلب استئذان</button></div>
-  <h3>طلباتي</h3>${reqs.map(r => `<div class="card"><b>${REQ_AR[r.kind]}</b> · ${esc(r.date)} · ${r.shift === 2 ? 'الفترة الثانية' : 'الفترة الأولى'}<div class="muted">${reqDetail(r)}</div><div>${ST_AR[r.status]}${r.note ? ' — ' + esc(r.note) : ''}</div></div>`).join('') || '<p class="muted">لا توجد طلبات</p>'}
+  ${reqButtons()}
+  <h3>طلباتي</h3>${reqs.map(r => `<div class="card"><b>${REQ_AR[r.kind] || r.kind}</b> · ${esc(r.date)}${['annual', 'sick', 'emergency'].includes(r.kind) ? '' : ' · ' + (r.shift === 2 ? 'الفترة الثانية' : 'الفترة الأولى')}<div class="muted">${reqDetail(r)}</div><div>${ST_AR[r.status]}${r.status === 'pending' ? ' ' + chainTxt(r) : ''}${r.note ? ' — ' + esc(r.note) : ''}</div></div>`).join('') || '<p class="muted">لا توجد طلبات</p>'}
   <h3>سجل الحضور</h3><div class="card"><table><tr><th>التاريخ</th><th>الفترة</th><th>الحضور</th><th>الانصراف</th></tr>${recs.map(a => `<tr><td>${esc(a.date)}</td><td>${(a.shift || 1) === 2 ? 'الثانية' : 'الأولى'}</td><td>${hhmm(a.inAt)}</td><td>${a.outAt ? hhmm(a.outAt) : '—'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">لا يوجد سجل</td></tr>'}</table></div></div>`;
 }
 function reqDetail(r) {
-  if (r.kind === 'leave') return `من ${esc(r.from)} إلى ${esc(r.to)} — ${esc(r.reason)}`;
+  if (r.kind === 'leave' || r.kind === 'overtime') return `من ${esc(r.from)} إلى ${esc(r.to)} — ${esc(r.reason)}`;
+  if (['annual', 'sick', 'emergency'].includes(r.kind)) return `${r.days || 1} يوم: ${esc(r.date)}${r.dateTo && r.dateTo !== r.date ? ' ← ' + esc(r.dateTo) : ''} — ${esc(r.reason)}${r.attachment ? ' · 📎 مرفق' : ''}`;
   const f = r.field === 'out' ? 'الانصراف' : 'الحضور';
   if (r.kind === 'offline') { const e = r.evidence || {}; return `${f} الساعة ${esc(r.time)}${e.clock === 'device' ? ' (ساعة الجهاز)' : ''}${e.dist != null ? ` · يبعد ${e.dist} م عن الموقع` : ''}${e.deviceVerified ? ' · ✓ جهاز الموظف' : ' · ⚠ جهاز غير موثّق'}${e.face != null ? (e.face <= 0.5 ? ' · ✓ الوجه مطابق' : ' · ⚠ الوجه غير مطابق') : ''}`; }
   return `تصحيح ${f} إلى الساعة ${esc(r.time)} — ${esc(r.reason)}`;
 }
-window.reqForm = kind => {
-  const fields = [{ k: 'date', l: 'التاريخ', v: todayStr(), t: 'date' }, { k: 'shift', l: 'الفترة', v: '1', opts: [['1', 'الأولى'], ['2', 'الثانية']] }];
-  if (kind === 'correction') fields.push({ k: 'field', l: 'التصحيح على', v: 'out', opts: [['in', 'الحضور'], ['out', 'الانصراف']] }, { k: 'time', l: 'الوقت الصحيح', v: '', t: 'time' });
-  else fields.push({ k: 'from', l: 'من الساعة', v: '', t: 'time' }, { k: 'to', l: 'إلى الساعة', v: '', t: 'time' });
-  fields.push({ k: 'reason', l: 'السبب', v: '' });
-  form(kind === 'correction' ? 'طلب تصحيح بصمة' : 'طلب استئذان', fields, async o => {
-    if (!navigator.onLine) { toast('الطلبات تحتاج اتصالاً بالإنترنت'); return false; }
-    const rec = { userId: ME.id, kind, date: o.date, shift: +o.shift, reason: o.reason, field: o.field, time: o.time, from: o.from, to: o.to };
-    const r = await api('push', { records: [{ type: 'attRequests', id: 'req_' + ME.id + '_' + uid(), data: rec }] });
-    if (!r || !r.ok || (r.rejected || []).length) { toast((r && (r.reasons || [])[0]) || 'تعذّر إرسال الطلب'); return false; }
-    await sync(true); toast('أُرسل الطلب ✅ — بانتظار اعتماد المسؤول');
-  });
-};
-
 // ---- لوحة المسؤول ----
 function attDashboard() {
   const today = todayStr(), nm = nowMin(), rows = [];
@@ -1587,48 +1607,56 @@ function requestsAdmin() {
   setTimeout(async () => { for (const im of document.querySelectorAll('img[data-ph]')) { const d = await photoGet(im.dataset.ph); if (d && im.isConnected) im.src = d; } }, 0);
   return L.map(r => `<div class="card"><div class="row" style="gap:10px;align-items:center">${r.evidence && r.evidence.photo ? `<img data-ph="${esc(r.evidence.photo)}" onclick="showPhoto('${esc(r.evidence.photo)}')" style="width:60px;height:60px;object-fit:cover;border-radius:10px;background:#0003">` : ''}
     <div class="sp"><b>${esc(user(r.userId).name || '')}</b> — ${REQ_AR[r.kind]}<div class="muted">${esc(r.date)} · ${r.shift === 2 ? 'الفترة الثانية' : 'الفترة الأولى'} · ${reqDetail(r)}</div><div>${ST_AR[r.status]}${r.note ? ' — ' + esc(r.note) : ''}</div></div></div>
-    ${r.status === 'pending' ? `<div class="row" style="gap:8px"><button class="btn grn sm sp" onclick="decideReq('${r.id}','approved')">اعتماد</button><button class="btn red sm sp" onclick="decideReq('${r.id}','rejected')">رفض</button></div>` : ''}</div>`).join('') || '<p class="muted center">لا توجد طلبات</p>';
+    ${r.status === 'pending' ? `<div class="muted">${chainTxt(r)}</div>` + (canDecide(r) ? `<div class="row" style="gap:8px"><button class="btn grn sm sp" onclick="decideReq('${r.id}','approved')">اعتماد</button><button class="btn red sm sp" onclick="decideReq('${r.id}','rejected')">رفض</button></div>` : '') : ''}</div>`).join('') || '<p class="muted center">لا توجد طلبات</p>';
 }
 window.decideReq = async (id, status) => {
   if (!navigator.onLine) return toast('يحتاج اتصالاً بالإنترنت');
   const note = status === 'rejected' ? (prompt('سبب الرفض (اختياري)') || '') : '';
   const r = await api('push', { records: [{ type: 'attRequests', id, data: { status, note } }] });
   if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || 'تعذّر الحفظ');
-  await sync(true); toast(status === 'approved' ? 'تم الاعتماد ✅' : 'تم الرفض'); attTab('requests');
+  await sync(true); toast(status === 'approved' ? 'تم الاعتماد ✅' : 'تم الرفض');
+  const top = stack[stack.length - 1]; if (top) top[0](...top[1]);
 };
 
 // ---- كشف الرواتب الشهري (التأخير، الخروج المبكر، العمل الإضافي فوق 8 ساعات يومياً — المادة 98) ----
 let payMonth = null;
-function payrollCalc(ym) {
-  const [Y, M] = ym.split('-').map(Number), days = new Date(Y, M, 0).getDate(), today = todayStr(), out = [];
-  const reqs = (S.attRequests || []).filter(r => r.status === 'approved');
-  marketers().forEach(u => {
-    const p = prof(u.id), row = { name: u.name, sched: 0, present: 0, absent: 0, excused: 0, late: 0, early: 0, worked: 0, overtime: 0, fixes: 0, noOut: 0 };
+function payrollCalc(ym, recs, users, reqsIn) {
+  recs = recs || S.attendance || []; users = users || marketers();
+  const [Y, M] = ym.split('-').map(Number), days = new Date(Y, M, 0).getDate(), today = todayStr(), out = [], grace = Math.max(0, +hrCfg().grace || 0);
+  const reqs = (reqsIn || S.attRequests || []).filter(r => r.status === 'approved');
+  users.forEach(u => {
+    const p = prof(u.id), row = { id: u.id, name: u.name, sched: 0, present: 0, absent: 0, excused: 0, late: 0, early: 0, worked: 0, overtime: 0, fixes: 0, noOut: 0, absentDays: 0, leaveDays: { annual: 0, sick: 0, emergency: 0 }, holidays: 0, dayMin: 0, shiftsPerDay: 0, otApproved: 0 };
     for (let d = 1; d <= days; d++) {
       const date = `${ym}-${String(d).padStart(2, '0')}`; if (date > today || date < (p.since || '') || isOffDay(p, date)) continue;
-      let daily = 0;
-      shiftsOf(p).forEach(sh => {
+      if (isHoliday(date)) { row.holidays++; continue; }
+      const lv = reqs.find(r => r.userId === u.id && ['annual', 'sick', 'emergency'].includes(r.kind) && date >= r.date && date <= (r.dateTo || r.date));
+      if (lv) { row.leaveDays[lv.kind]++; continue; }
+      let daily = 0, missed = 0; const L = shiftsOf(p, date);
+      if (!row.shiftsPerDay) { row.shiftsPerDay = L.length; row.dayMin = L.reduce((t, sh) => { let x = mins(sh.end) - mins(sh.start); if (x <= 0) x += 1440; return t + x; }, 0); }
+      L.forEach(sh => {
         const st = mins(sh.start); let en = mins(sh.end); if (en <= st) en += 1440;
         row.sched++;
-        const a = (S.attendance || []).find(x => x.userId === u.id && x.date === date && (x.shift || 1) === sh.n);
-        const R = reqs.filter(r => r.userId === u.id && r.date === date && r.shift === sh.n);
+        const a = recs.find(x => x.userId === u.id && x.date === date && (x.shift || 1) === sh.n);
+        const R = reqs.filter(r => r.userId === u.id && r.date === date && (r.shift || 1) === sh.n);
         const fix = fld => { const c = R.filter(r => (r.kind === 'correction' || r.kind === 'offline') && r.field === fld).pop(); if (c) { row.fixes++; return mins(c.time); } return null; };
         let inM = fix('in'), outM = fix('out');
         if (inM == null && a) inM = mins(hm(a.inAt));
         if (outM == null && a && a.outAt) outM = mins(hm(a.outAt));
-        const leaves = R.filter(r => r.kind === 'leave').map(r => { let f = mins(r.from), t = mins(r.to); return [f, t]; });
-        const covered = (x, y) => leaves.reduce((s, [f, t]) => s + Math.max(0, Math.min(y, t) - Math.max(x, f)), 0);
-        if (inM == null) { if (covered(st, en) >= en - st) row.excused++; else row.absent++; return; }
+        const leaves = R.filter(r => r.kind === 'leave').map(r => [mins(r.from), mins(r.to)]);
+        const covered = (x, y) => leaves.reduce((t, [f, e]) => t + Math.max(0, Math.min(y, e) - Math.max(x, f)), 0);
+        if (inM == null) { if (covered(st, en) >= en - st) row.excused++; else { row.absent++; missed++; } return; }
         row.present++;
         if (inM < st - 60) inM += 1440;
-        if (inM > st) row.late += Math.max(0, inM - st - covered(st, inM));
+        const lt = Math.max(0, inM - st - covered(st, inM)); if (lt > grace) row.late += lt;
         if (outM == null) { row.noOut++; return; }
         if (outM < inM) outM += 1440;
         if (outM < en) row.early += Math.max(0, en - outM - covered(outM, en));
         daily += Math.max(0, outM - inM);
       });
+      if (L.length && missed === L.length) row.absentDays++;
       row.worked += daily; row.overtime += Math.max(0, daily - 480);
     }
+    reqs.filter(r => r.userId === u.id && r.kind === 'overtime' && r.date.slice(0, 7) === ym).forEach(r => { let x = mins(r.to) - mins(r.from); if (x < 0) x += 1440; row.otApproved += x; });
     out.push(row);
   });
   return out;
@@ -1652,8 +1680,8 @@ window.exportPayroll = () => {
 // ---- رمز الموقع المتغيّر (يُعرض على شاشة المشرف أو الاستقبال) ----
 let codePlace = null, codeTimer = null;
 function siteCodeView() {
-  if (!(ME.role === 'admin' || ME.attManager)) return home();
-  const places = [...new Set((S.marketers || []).map(p => String(p.place || '').trim()).filter(Boolean))];
+  if (!(ME.role === 'admin' || isApprover(ME))) return home();
+  const places = [...new Set((S.marketers || []).map(p => String(p.place || '').trim()).concat((S.sites || []).filter(x => x.active !== false).map(x => String(x.name || '').trim())).filter(Boolean))];
   if (!codePlace || !places.includes(codePlace)) codePlace = places[0] || null;
   $('#app').innerHTML = hdr('رمز الموقع') + `<div class="wrap">
   ${places.length ? `<label>الموقع</label><select onchange="codePlace=this.value;view(siteCodeView)">${places.map(x => `<option ${x === codePlace ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
@@ -1689,7 +1717,7 @@ window.siteCodeView = siteCodeView; window.myLog = myLog;
       (keys || []).forEach(k => { if (!pendingPhotos.includes(k)) pendingPhotos.push(k); });
       await kvSet('pendingPhotos', pendingPhotos);
     } else SNAP = snap;
-    ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'attendance', 'attReports', 'attRequests'].forEach(k => { if (!S[k]) S[k] = []; });
+    ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks'].forEach(k => { if (!S[k]) S[k] = []; });
     await kvSet('state', S);
     setInterval(() => { if (SESSION) sync(); }, 60000);
   } else if (!S) { S = seed(); await kvSet('state', S); }

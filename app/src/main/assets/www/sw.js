@@ -1,7 +1,7 @@
 /* عامل الخدمة: يجعل التطبيق يفتح ويسجّل البصمة دون إنترنت (الآيفون والكمبيوتر) */
-const CACHE = 'alrusais-2.0';
+const CACHE = 'alrusais-3.0';
 const MODELS = ['tiny_face_detector_model', 'face_landmark_68_model', 'face_recognition_model', 'face_expression_model'];
-const CORE = ['./', 'index.html', 'app.js', 'app.css', 'face.js', 'manifest.json', 'logo.png', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
+const CORE = ['./', 'index.html', 'app.js', 'hr.js', 'app.css', 'face.js', 'manifest.json', 'logo.png', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'lib/leaflet.js', 'lib/leaflet.css', 'lib/faceapi/face-api.js']
   .concat(MODELS.flatMap(m => [`lib/faceapi/model/${m}-weights_manifest.json`, `lib/faceapi/model/${m}.bin`]));
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });

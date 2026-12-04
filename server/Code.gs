@@ -5,11 +5,11 @@
  * (Execute as: Me — Who has access: Anyone)
  */
 
-var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports', 'attRequests'];
+var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks'];
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var MAX_ACC = 35;    // متر — أضعف دقة GPS مقبولة عند الحضور
 var TOKEN_DAYS = 30;
-var SERVER_VERSION = '2.2';
+var SERVER_VERSION = '3.0';
 // التحديث التلقائي: ملف المحمّل في Apps Script يجلب هذا الكود من GitHub
 var GH_REPO = 'abdr5381-lang/alrusais-pro';
 var APP_NAME = 'شركة منصور الرصيص';
@@ -252,20 +252,29 @@ ACTIONS.pull = function (req, s) {
     allow = function (r, d) {
       if (r.type === 'attendance') return d && d.userId === s.me.id;
       if (r.type === 'attReports') return false;
-      if (r.type === 'attRequests') return d && d.userId === s.me.id;
-      if (r.type === 'marketers' || r.type === 'users') return r.id === s.me.id;
-      return r.type === 'buildings' || r.type === 'units' || r.type === 'config';
+      if (r.type === 'attRequests' || r.type === 'spotChecks' || r.type === 'payAdjust') return d && d.userId === s.me.id;
+      if (r.type === 'marketers' || r.type === 'users' || r.type === 'hrProfiles') return r.id === s.me.id;
+      return r.type === 'buildings' || r.type === 'units' || r.type === 'config' || r.type === 'sites';
     };
   } else if (s.me.role === 'tech') {
     allow = function (r, d) {
-      if (r.type === 'attendance' || r.type === 'attReports' || r.type === 'attRequests') return false;
+      if (r.type === 'attendance' || r.type === 'attReports') return false;
+      if (r.type === 'attRequests' || r.type === 'spotChecks') return isApprover_(s.me) || (d && d.userId === s.me.id);
+      if (r.type === 'payAdjust') return d && d.userId === s.me.id;
       if (r.type === 'tickets') return d && d.techId === s.me.id;
-      if (r.type === 'users') return r.id === s.me.id;
+      if (r.type === 'users' || r.type === 'hrProfiles') return r.id === s.me.id;
       return r.type === 'buildings' || r.type === 'units' || r.type === 'config';
     };
   } else {
     // سجلات الحضور وكشوفه لمسؤول الحضور فقط
-    allow = function (r) { return (r.type !== 'attendance' && r.type !== 'attReports' && r.type !== 'attRequests') || !!s.me.attManager; };
+    var pay = !!(s.me.keyMaster || s.me.payroll), appr = isApprover_(s.me);
+    allow = function (r, d) {
+      if (r.type === 'attendance' || r.type === 'attReports') return !!s.me.attManager;
+      if (r.type === 'attRequests' || r.type === 'spotChecks') return appr || (d && d.userId === s.me.id);
+      if (r.type === 'hrProfiles') return pay || r.id === s.me.id;
+      if (r.type === 'payAdjust') return pay || (d && d.userId === s.me.id);
+      return true;
+    };
   }
   var out = [];
   changed.forEach(function (r) {
@@ -291,6 +300,15 @@ ACTIONS.push = function (req, s) {
       } else if (x.type === 'attRequests') {
         var rq = attRequestCheck_(x, s);
         if (rq.ok) { x.data = rq.data; ok = true; } else { x.reason = rq.error; }
+      } else if (x.type === 'spotChecks') {
+        var sp = spotCreate_(x, s);
+        if (sp.ok) { x.data = sp.data; ok = true; } else { x.reason = sp.error; }
+      } else if (x.type === 'sites') {
+        ok = !!(s.me.keyMaster || s.me.attManager);
+      } else if (x.type === 'hrProfiles' || x.type === 'payAdjust') {
+        ok = !!(s.me.keyMaster || s.me.payroll);
+      } else if (x.type === 'config' && x.id === 'hr') {
+        ok = !!(s.me.keyMaster || s.me.payroll);
       } else if (x.type === 'attReports') {
         ok = false; // تصدر من الخادم فقط
       } else if (x.type === 'attendance') {
@@ -330,51 +348,81 @@ function distM_(a, b) {
 }
 function riyadh_(fmt) { return Utilities.formatDate(new Date(), 'Asia/Riyadh', fmt); }
 function hm_(t) { var m = String(t || '').match(/^(\d{1,2}):(\d{2})/); return m ? (+m[1]) * 60 + (+m[2]) : null; }
-function shiftOf_(prof, n) {
+/* ===== سياسة الدوام: رمضان (6 ساعات — المادة 98) والعطل الرسمية وفترة السماح ===== */
+function hrCfg_() { var c = findRecord_('config', 'hr') || {}; return c.hr || c; }
+function inRange_(date, r) { return !!(r && r.from && r.to && date >= r.from && date <= r.to); }
+function isHoliday_(date, cfg) { cfg = cfg || hrCfg_(); return (cfg.holidays || []).some(function (h) { return date >= h.from && date <= (h.to || h.from); }); }
+function addMin_(t, m) { var x = hm_(t) + m; x = ((x % 1440) + 1440) % 1440; return ('0' + Math.floor(x / 60)).slice(-2) + ':' + ('0' + (x % 60)).slice(-2); }
+function shiftOf_(prof, n, date, cfg) {
+  cfg = cfg || null;
+  if (date && prof.ramadanHours !== false) {
+    cfg = cfg || hrCfg_();
+    if (inRange_(date, cfg.ramadan)) {
+      // دوام رمضان: من بيانات الموظف إن حُدد، وإلا الفترة الأولى 6 ساعات فقط
+      if (prof.ramS1Start && prof.ramS1End) return n === 2 ? { start: prof.ramS2Start || '', end: prof.ramS2End || '' } : { start: prof.ramS1Start, end: prof.ramS1End };
+      var s1 = prof.s1Start || prof.shiftStart || '';
+      return n === 2 ? { start: '', end: '' } : { start: s1, end: s1 ? addMin_(s1, 360) : '' };
+    }
+  }
   if (n === 2) return { start: prof.s2Start || '', end: prof.s2End || '' };
   return { start: prof.s1Start || prof.shiftStart || '', end: prof.s1End || prof.shiftEnd || '' };
+}
+// مواقع العمل المسموحة للموظف (موقع ثابت أو عدة مواقع حسب خط سيره)
+function sitesFor_(prof) {
+  var out = [];
+  (prof.siteIds || []).forEach(function (id) { var st = findRecord_('sites', id); if (st && st.active !== false && st.lat != null) out.push(st); });
+  if (!out.length && prof.lat != null && prof.lng != null) out.push({ id: 'p_' + prof.id, name: prof.place || 'موقع العمل', lat: prof.lat, lng: prof.lng, radius: GEO_RADIUS, requireCode: !!prof.requireCode });
+  return out;
+}
+function nearestSite_(gps, sites) {
+  var best = null;
+  sites.forEach(function (st) { var dd = distM_(gps, { lat: Number(st.lat), lng: Number(st.lng) }); if (!best || dd < best.dist) best = { site: st, dist: dd }; });
+  return best;
+}
+// التحقق من الجهاز (أندرويد: سلامة + ربط الجوال، ويب: بصمة الجهاز WebAuthn) — مشترك بين الحضور والتحقق المفاجئ
+function deviceCheck_(s, d, prof) {
+  if (!d.nonce || !(d.sec || d.path === 'web')) return { ok: false, error: 'حدّث التطبيق إلى أحدث إصدار' };
+  var cache = CacheService.getScriptCache(), nk = 'nonce_' + s.me.id + '_' + String(d.nonce);
+  if (!cache.get(nk)) return { ok: false, error: 'انتهت صلاحية الطلب — أعد المحاولة' };
+  cache.remove(nk);
+  var flags = [], hasPasskey = passkeys_().list.some(function (k) { return k.userId === s.me.id; });
+  if (d.path === 'web') {
+    if (!d.wa) return { ok: false, error: 'بصمة الجهاز مطلوبة' };
+    if (s.me.deviceId) return { ok: false, error: 'حسابك مربوط بجوال أندرويد — سجّل من تطبيق الأندرويد' };
+    var wv;
+    try { wv = waVerifyAssertion_(s.me.id, d.wa, String(d.nonce)); } catch (e) { return { ok: false, error: 'تعذّر التحقق من بصمة الجهاز: ' + e.message }; }
+    if (wv.cloned) flags.push('cloned');
+    return { ok: true, flags: flags, secRec: { flags: flags, path: 'web', cred: wv.credId.slice(0, 12), ua: String(d.ua || '').slice(0, 80) } };
+  }
+  var sec = d.sec;
+  if (sec.mock) return { ok: false, error: 'تم اكتشاف موقع وهمي (Fake GPS) — أغلق تطبيق تزييف الموقع' };
+  if (sec.root) return { ok: false, error: 'الجوال مكسور الحماية (Root) — التسجيل منه غير مسموح' };
+  if (sec.emu) return { ok: false, error: 'التسجيل من محاكي غير مسموح' };
+  var dev = String(d.deviceId || '');
+  if (!dev) return { ok: false, error: 'تعذّر التعرف على الجوال' };
+  if (hasPasskey) return { ok: false, error: 'حسابك مربوط ببصمة جهاز آخر (آيفون أو كمبيوتر)' };
+  if (s.me.deviceId && s.me.deviceId !== dev) return { ok: false, error: 'هذا الجوال غير معتمد لحسابك — تواصل مع المهندس عبدالرؤوف' };
+  var bss = ((prof && prof.bssids) || []).map(function (b) { return String(b).trim().toLowerCase(); }).filter(Boolean);
+  if (bss.length && bss.indexOf(String(sec.bssid || '').toLowerCase()) < 0) return { ok: false, error: 'يجب الاتصال بشبكة Wi-Fi موقع العمل' };
+  if (sec.vpn) flags.push('vpn');
+  if (sec.dev) flags.push('dev');
+  if (sec.adb) flags.push('adb');
+  var bindUser = null;
+  if (!s.me.deviceId) { bindUser = JSON.parse(JSON.stringify(s.me)); bindUser.deviceId = dev; }
+  return { ok: true, flags: flags, bindUser: bindUser, secRec: { flags: flags, path: 'android', bssid: sec.bssid || null, ssid: sec.ssid || null, model: String(sec.model || '').slice(0, 60), app: String(sec.app || '').slice(0, 20), dev: dev } };
 }
 function attendanceCheck_(x, s) {
   if (s.kind !== 'staff' || s.me.role !== 'marketing') return { ok: false, error: 'تسجيل الحضور لموظفي الحضور والانصراف فقط' };
   if (x.deleted || !x.data || x.data.userId !== s.me.id) return { ok: false, error: 'غير مسموح' };
   var prof = findRecord_('marketers', s.me.id);
   var hq = prof && prof.mode === 'hq';
-  if (!prof || ((prof.lat == null || prof.lng == null) && !hq)) return { ok: false, error: 'لم يُحدَّد موقع عملك بعد' };
+  if (!prof || (!sitesFor_(prof).length && !hq)) return { ok: false, error: 'لم يُحدَّد موقع عملك بعد' };
   var now = Date.now(), d = x.data, n = Number(d.shift) === 2 ? 2 : 1, today = riyadh_('yyyy-MM-dd');
   var yest = Utilities.formatDate(new Date(now - 864e5), 'Asia/Riyadh', 'yyyy-MM-dd');
-  // ===== رمز لمرة واحدة (يمنع إعادة الإرسال) =====
-  if (!d.nonce || !(d.sec || d.path === 'web')) return { ok: false, error: 'حدّث التطبيق إلى الإصدار 2.0 أو أحدث' };
-  var cache = CacheService.getScriptCache(), nk = 'nonce_' + s.me.id + '_' + String(d.nonce);
-  if (!cache.get(nk)) return { ok: false, error: 'انتهت صلاحية الطلب — أعد المحاولة' };
-  cache.remove(nk);
-  var flags = [], secRec, bindUser = null, hasPasskey = passkeys_().list.some(function (k) { return k.userId === s.me.id; });
-  if (d.path === 'web') {
-    // ===== الآيفون / الكمبيوتر / المتصفح: بصمة الجهاز WebAuthn يتحقق منها الخادم =====
-    if (!d.wa) return { ok: false, error: 'بصمة الجهاز مطلوبة' };
-    if (s.me.deviceId) return { ok: false, error: 'حسابك مربوط بجوال أندرويد — سجّل من تطبيق الأندرويد' };
-    var wv;
-    try { wv = waVerifyAssertion_(s.me.id, d.wa, String(d.nonce)); } catch (e) { return { ok: false, error: 'تعذّر التحقق من بصمة الجهاز: ' + e.message }; }
-    if (wv.cloned) flags.push('cloned');
-    secRec = { flags: flags, path: 'web', cred: wv.credId.slice(0, 12), ua: String(d.ua || '').slice(0, 80) };
-  } else {
-    // ===== تطبيق الأندرويد: مؤشرات سلامة الجهاز + ربط الجوال =====
-    var sec = d.sec;
-    if (sec.mock) return { ok: false, error: 'تم اكتشاف موقع وهمي (Fake GPS) — أغلق تطبيق تزييف الموقع' };
-    if (sec.root) return { ok: false, error: 'الجوال مكسور الحماية (Root) — التسجيل منه غير مسموح' };
-    if (sec.emu) return { ok: false, error: 'التسجيل من محاكي غير مسموح' };
-    var dev = String(d.deviceId || '');
-    if (!dev) return { ok: false, error: 'تعذّر التعرف على الجوال' };
-    if (hasPasskey) return { ok: false, error: 'حسابك مربوط ببصمة جهاز آخر (آيفون أو كمبيوتر)' };
-    if (s.me.deviceId && s.me.deviceId !== dev) return { ok: false, error: 'هذا الجوال غير معتمد لحسابك — تواصل مع المهندس عبدالرؤوف' };
-    var bss = (prof.bssids || []).map(function (b) { return String(b).trim().toLowerCase(); }).filter(Boolean);
-    if (bss.length && bss.indexOf(String(sec.bssid || '').toLowerCase()) < 0) return { ok: false, error: 'يجب الاتصال بشبكة Wi-Fi موقع العمل' };
-    if (sec.vpn) flags.push('vpn');
-    if (sec.dev) flags.push('dev');
-    if (sec.adb) flags.push('adb');
-    secRec = { flags: flags, path: 'android', bssid: sec.bssid || null, ssid: sec.ssid || null, model: String(sec.model || '').slice(0, 60), app: String(sec.app || '').slice(0, 20), dev: dev };
-    if (!s.me.deviceId) { bindUser = JSON.parse(JSON.stringify(s.me)); bindUser.deviceId = dev; }
-  }
-  var sh = shiftOf_(prof, n), nowM = hm_(riyadh_('HH:mm'));
+  var dc = deviceCheck_(s, d, prof);
+  if (!dc.ok) return dc;
+  var flags = dc.flags, secRec = dc.secRec, bindUser = dc.bindUser || null;
+  var cfg = hrCfg_(), sh = shiftOf_(prof, n, today, cfg), nowM = hm_(riyadh_('HH:mm'));
   var cur = findRecord_('attendance', x.id);
   if (!cur) {
     // ===== الحضور =====
@@ -386,20 +434,22 @@ function attendanceCheck_(x, s) {
     if (nowM > st + 5) return { ok: false, error: 'أُقفل الحضور — مسموح حتى 5 دقائق بعد ' + sh.start };
     if (!d.inPhoto || (!d.inGps && !hq)) return { ok: false, error: 'الحضور يحتاج الموقع والصورة' };
     if (!d.inLive || d.inLive.passed !== true) return { ok: false, error: 'لم يجتز التحقق من الوجه الحي' };
-    var dist = null;
+    var dist = null, site = null;
     if (!hq) {
-      // ميداني: السياج الجغرافي + دقة GPS
+      // ميداني: أقرب موقع من مواقع الموظف + نطاق ذلك الموقع + دقة GPS
       if (Number(d.inGps.acc) > MAX_ACC) return { ok: false, error: 'دقة GPS ضعيفة (±' + Math.round(d.inGps.acc) + ' م) — اقترب من نافذة أو مكان مكشوف وأعد المحاولة' };
-      dist = distM_(d.inGps, { lat: Number(prof.lat), lng: Number(prof.lng) });
-      if (dist > GEO_RADIUS) return { ok: false, error: 'أنت خارج موقع العمل (' + Math.round(dist) + ' م)' };
+      var ns = nearestSite_(d.inGps, sitesFor_(prof));
+      site = ns.site; dist = ns.dist;
+      if (dist > (Number(site.radius) || GEO_RADIUS)) return { ok: false, error: 'أنت خارج موقع العمل — أقرب موقع «' + site.name + '» يبعد ' + Math.round(dist) + ' م (المسموح ' + (Number(site.radius) || GEO_RADIUS) + ' م)' };
     }
     // المقر الرئيسي يشترط رمز الاستقبال دائماً (بديل عنوان IP الثابت)
-    if ((prof.requireCode || hq) && !siteCodeOk_(prof.place, d.siteCode)) return { ok: false, error: 'رمز الموقع غير صحيح أو انتهت صلاحيته' };
+    var codePlace = site ? site.name : prof.place;
+    if ((prof.requireCode || hq || (site && site.requireCode)) && !siteCodeOk_(codePlace, d.siteCode)) return { ok: false, error: 'رمز الموقع غير صحيح أو انتهت صلاحيته' };
     // ===== مطابقة الوجه مع القالب المسجّل =====
     var fm = faceMatch_(s.me.id, d.face, d.inPhoto);
     if (!fm.ok) return { ok: false, error: fm.error };
     if (fm.enrolled) flags.push('enrolled');
-    return { ok: true, bindUser: bindUser, data: { id: x.id, userId: s.me.id, date: today, shift: n, inAt: now, inGps: d.inGps, inDist: dist == null ? null : Math.round(dist * 10) / 10, inPhoto: d.inPhoto,
+    return { ok: true, bindUser: bindUser, data: { id: x.id, userId: s.me.id, date: today, shift: n, inAt: now, inGps: d.inGps, inDist: dist == null ? null : Math.round(dist * 10) / 10, siteId: site ? site.id : null, siteName: site ? site.name : (prof.place || null), inPhoto: d.inPhoto,
       inSec: secRec, inFace: fm.distance, inCode: !!(prof.requireCode || hq), mode: hq ? 'hq' : 'field',
       inLive: { challenges: (d.inLive.challenges || []).slice(0, 4), ms: Number(d.inLive.ms) || null, engine: String(d.inLive.engine || '').slice(0, 20) },
       shiftStart: sh.start, shiftEnd: sh.end, outAt: null, outGps: null } };
@@ -414,54 +464,141 @@ function attendanceCheck_(x, s) {
     if (nowRel > endRel + 30) return { ok: false, error: 'انتهت مهلة الانصراف (30 دقيقة بعد ' + (cur.shiftEnd || sh.end) + ')' };
   }
   cur.outAt = now; cur.outGps = d.outGps; cur.outSec = secRec;
-  cur.outDist = prof.lat != null && Number(d.outGps.acc) < 9999 ? Math.round(distM_(d.outGps, { lat: Number(prof.lat), lng: Number(prof.lng) }) * 10) / 10 : null;
+  var osites = sitesFor_(prof);
+  cur.outDist = osites.length && Number(d.outGps.acc) < 9999 ? Math.round(nearestSite_(d.outGps, osites).dist * 10) / 10 : null;
   return { ok: true, data: cur };
 }
 
 /* ===== طلبات التصحيح والاستئذان والبصمة دون إنترنت: يرفعها الموظف، ويعتمدها مسؤول الحضور فقط ===== */
-var REQ_KINDS = ['correction', 'leave', 'offline'];
+var REQ_KINDS = ['correction', 'leave', 'offline', 'annual', 'sick', 'emergency', 'overtime'];
+var LEAVE_DAYS = ['annual', 'sick', 'emergency'];
+// سلسلة الموافقات: مشرف الصيانة ← مدير العمليات ← الموارد البشرية (يُتخطى المستوى الذي ليس له معتمد)
+var APPROVAL_LEVELS = ['supervisor', 'ops', 'hr'];
+function holdersOf_(level, users) {
+  return users.filter(function (u) { return !u.disabled && ((u.approvals || []).indexOf(level) >= 0 || (level === 'hr' && u.attManager)); });
+}
+function chainFor_() {
+  var users = allOf_('users'), cfg = hrCfg_(), want = (cfg.approvalLevels && cfg.approvalLevels.length) ? cfg.approvalLevels : APPROVAL_LEVELS;
+  var chain = want.filter(function (l) { return APPROVAL_LEVELS.indexOf(l) >= 0 && holdersOf_(l, users).length; });
+  return chain.length ? chain : ['hr'];
+}
+function canApprove_(me, level) { return !!(me.keyMaster || (me.approvals || []).indexOf(level) >= 0 || (level === 'hr' && me.attManager)); }
+function isApprover_(me) { return !!(me.keyMaster || me.attManager || (me.approvals || []).length); }
 function attRequestCheck_(x, s) {
   if (s.kind !== 'staff' || x.deleted || !x.data) return { ok: false, error: 'غير مسموح' };
   var cur = findRecord_('attRequests', x.id), d = x.data, now = Date.now();
   if (cur) {
-    if (!s.me.attManager) return { ok: false, error: 'اعتماد الطلبات لمسؤول الحضور فقط' };
     if (cur.status !== 'pending') return { ok: false, error: 'تم البت في هذا الطلب مسبقاً' };
+    if (cur.userId === s.me.id) return { ok: false, error: 'لا يمكنك اعتماد طلبك' };
+    var levels = cur.levels || ['hr'], step = Number(cur.step) || 0, level = levels[step];
+    if (!canApprove_(s.me, level)) return { ok: false, error: 'اعتماد هذا الطلب الآن لمستوى «' + ({ supervisor: 'مشرف الصيانة', ops: 'مدير العمليات', hr: 'الموارد البشرية' })[level] + '»' };
     if (d.status !== 'approved' && d.status !== 'rejected') return { ok: false, error: 'قرار غير صحيح' };
-    cur.status = d.status; cur.decidedBy = s.me.id; cur.decidedAt = now; cur.note = String(d.note || '').slice(0, 200);
+    cur.approvals = (cur.approvals || []).concat([{ level: level, by: s.me.id, at: now, decision: d.status, note: String(d.note || '').slice(0, 200) }]);
+    cur.note = String(d.note || '').slice(0, 200);
+    if (d.status === 'rejected') { cur.status = 'rejected'; cur.decidedBy = s.me.id; cur.decidedAt = now; }
+    else if (step + 1 < levels.length) cur.step = step + 1;
+    else { cur.status = 'approved'; cur.decidedBy = s.me.id; cur.decidedAt = now; }
     return { ok: true, data: cur };
   }
-  if (s.me.role !== 'marketing' || d.userId !== s.me.id) return { ok: false, error: 'الطلبات لموظفي الحضور والانصراف' };
+  if (d.userId !== s.me.id) return { ok: false, error: 'غير مسموح' };
   if (String(x.id).indexOf('req_' + s.me.id + '_') !== 0) return { ok: false, error: 'غير مسموح' };
   if (REQ_KINDS.indexOf(d.kind) < 0) return { ok: false, error: 'نوع طلب غير معروف' };
+  if (d.kind !== 'annual' && d.kind !== 'sick' && d.kind !== 'emergency' && d.kind !== 'overtime' && s.me.role !== 'marketing') return { ok: false, error: 'هذا الطلب لموظفي الحضور والانصراف' };
   var today = riyadh_('yyyy-MM-dd'), date = String(d.date || '');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) return { ok: false, error: 'التاريخ غير صحيح' };
-  if ((Date.parse(today) - Date.parse(date)) / 864e5 > 7) return { ok: false, error: 'الطلب مسموح خلال 7 أيام فقط' };
+  var isDate = function (t) { return /^\d{4}-\d{2}-\d{2}$/.test(String(t || '')); };
   var hhmm = function (t) { return /^\d{2}:\d{2}$/.test(String(t || '')) ? String(t) : null; };
-  var out = { id: x.id, userId: s.me.id, kind: d.kind, date: date, shift: Number(d.shift) === 2 ? 2 : 1, reason: String(d.reason || '').slice(0, 300), status: 'pending', createdAt: now };
+  if (!isDate(date)) return { ok: false, error: 'التاريخ غير صحيح' };
+  var back = (Date.parse(today) - Date.parse(date)) / 864e5;
+  if (LEAVE_DAYS.indexOf(d.kind) >= 0) {
+    if (back > 30 || back < -180) return { ok: false, error: 'تاريخ الإجازة خارج المدى المسموح' };
+  } else if (date > today || back > 7) return { ok: false, error: 'الطلب مسموح خلال 7 أيام فقط' };
+  var out = { id: x.id, userId: s.me.id, kind: d.kind, date: date, shift: Number(d.shift) === 2 ? 2 : 1, reason: String(d.reason || '').slice(0, 300), status: 'pending', createdAt: now,
+    levels: chainFor_(), step: 0, approvals: [], attachment: d.attachment ? String(d.attachment).slice(0, 80) : null };
   if (d.kind === 'correction' || d.kind === 'offline') {
     out.field = d.field === 'out' ? 'out' : 'in';
     out.time = hhmm(d.time); if (!out.time) return { ok: false, error: 'الوقت غير صحيح' };
   }
-  if (d.kind === 'leave') {
+  if (d.kind === 'leave' || d.kind === 'overtime') {
     out.from = hhmm(d.from); out.to = hhmm(d.to);
-    if (!out.from || !out.to || out.to <= out.from) return { ok: false, error: 'حدد وقت الاستئذان من وإلى' };
+    if (!out.from || !out.to || out.to === out.from) return { ok: false, error: 'حدد الوقت من وإلى' };
+  }
+  if (LEAVE_DAYS.indexOf(d.kind) >= 0) {
+    out.dateTo = isDate(d.dateTo) ? String(d.dateTo) : date;
+    if (out.dateTo < date) return { ok: false, error: 'تاريخ النهاية قبل البداية' };
+    out.days = Math.round((Date.parse(out.dateTo) - Date.parse(date)) / 864e5) + 1;
+    if (out.days > 60) return { ok: false, error: 'مدة الإجازة طويلة جداً' };
   }
   if (d.kind === 'offline') {
     var e = d.evidence || {};
     out.evidence = { photo: String(e.photo || '').slice(0, 80), gps: e.gps ? { lat: Number(e.gps.lat), lng: Number(e.gps.lng), acc: Number(e.gps.acc) } : null,
       claimedAt: Number(e.claimedAt) || null, clock: e.clock === 'anchor' ? 'anchor' : 'device', live: !!e.live, receivedAt: now };
-    var prof = findRecord_('marketers', s.me.id);
-    if (out.evidence.gps && prof && prof.lat != null) out.evidence.dist = Math.round(distM_(out.evidence.gps, { lat: Number(prof.lat), lng: Number(prof.lng) }));
+    var prof = findRecord_('marketers', s.me.id), sts = prof ? sitesFor_(prof) : [];
+    if (out.evidence.gps && sts.length) out.evidence.dist = Math.round(nearestSite_(out.evidence.gps, sts).dist);
     // توثيق الجهاز: توقيع بصمة الجهاز على (الوقت + الموقع) أو معرّف جوال الأندرويد المربوط
     out.evidence.deviceVerified = false;
     if (d.wa) {
       var g = out.evidence.gps, chal = 'offline:' + s.me.id + ':' + out.evidence.claimedAt + ':' + (g ? g.lat.toFixed(5) + ',' + g.lng.toFixed(5) : 'nogps');
-      try { waVerifyAssertion_(s.me.id, d.wa, chal); out.evidence.deviceVerified = true; } catch (e) { out.evidence.waError = String(e.message).slice(0, 60); }
+      try { waVerifyAssertion_(s.me.id, d.wa, chal); out.evidence.deviceVerified = true; } catch (e2) { out.evidence.waError = String(e2.message).slice(0, 60); }
     } else if (d.deviceId && s.me.deviceId && d.deviceId === s.me.deviceId) out.evidence.deviceVerified = true;
     out.evidence.face = faceDistance_(s.me.id, d.face);
   } else if (!out.reason) return { ok: false, error: 'اكتب سبب الطلب' };
   return { ok: true, data: out };
 }
+
+/* ===== سجل الحضور المختصر للرواتب (أوقات فقط — دون صور أو مواقع؛ الصور لمسؤول الحضور وحده) ===== */
+ACTIONS.attMonth = function (req, s) {
+  if (s.kind !== 'staff' || !(s.me.keyMaster || s.me.payroll || s.me.attManager)) return { ok: false, error: 'غير مسموح' };
+  var from = String(req.from || ''), to = String(req.to || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return { ok: false, error: 'الفترة غير صحيحة' };
+  var out = allOf_('attendance').filter(function (a) { return a.date >= from && a.date <= to; }).map(function (a) {
+    return { id: a.id, userId: a.userId, date: a.date, shift: a.shift, inAt: a.inAt, outAt: a.outAt, shiftStart: a.shiftStart, shiftEnd: a.shiftEnd, siteId: a.siteId || null, siteName: a.siteName || null, mode: a.mode || null };
+  });
+  var reqs = allOf_('attRequests').filter(function (r) { return r.status === 'approved' && r.date <= to && (r.dateTo || r.date) >= from; }).map(function (r) {
+    return { id: r.id, userId: r.userId, kind: r.kind, date: r.date, dateTo: r.dateTo || null, days: r.days || null, shift: r.shift, field: r.field || null, time: r.time || null, from: r.from || null, to: r.to || null, status: r.status };
+  });
+  return { ok: true, records: out, requests: reqs };
+};
+
+/* ===== التحقق المفاجئ (Spot-Check): يرسله المشرف، والموظف يثبت تواجده خلال المهلة ===== */
+function spotCreate_(x, s) {
+  if (s.kind !== 'staff' || !isApprover_(s.me) || x.deleted || !x.data) return { ok: false, error: 'التحقق المفاجئ للمشرفين فقط' };
+  if (findRecord_('spotChecks', x.id)) return { ok: false, error: 'غير مسموح بالتعديل' };
+  var u = findRecord_('users', x.data.userId);
+  if (!u || u.role !== 'marketing') return { ok: false, error: 'الموظف غير موجود' };
+  var today = riyadh_('yyyy-MM-dd'), yest = Utilities.formatDate(new Date(Date.now() - 864e5), 'Asia/Riyadh', 'yyyy-MM-dd');
+  var onDuty = allOf_('attendance').some(function (a) { return a.userId === u.id && (a.date === today || a.date === yest) && a.inAt && !a.outAt; });
+  if (!onDuty) return { ok: false, error: u.name + ' ليس على رأس العمل الآن' };
+  var mins = Math.min(60, Math.max(3, Number(x.data.minutes) || Number(hrCfg_().spotMinutes) || 10)), now = Date.now();
+  return { ok: true, data: { id: x.id, userId: u.id, createdBy: s.me.id, createdAt: now, deadline: now + mins * 60000, minutes: mins, status: 'pending', note: String(x.data.note || '').slice(0, 120) } };
+}
+ACTIONS.spotAnswer = function (req, s) {
+  if (s.kind !== 'staff' || s.me.role !== 'marketing') return { ok: false, error: 'غير مسموح' };
+  return locked_(function () {
+    var sc = findRecord_('spotChecks', String(req.id || ''));
+    if (!sc || sc.userId !== s.me.id) return { ok: false, error: 'طلب التحقق غير موجود' };
+    if (sc.status !== 'pending') return { ok: false, error: 'تم البت في هذا التحقق' };
+    var now = Date.now(), d = req.data || {};
+    var fail = function (why) { sc.status = 'failed'; sc.reason = why; sc.answeredAt = now; writeRecords_([{ type: 'spotChecks', id: sc.id, data: sc }]); return { ok: false, error: why, data: sc }; };
+    if (now > sc.deadline) { sc.status = 'missed'; writeRecords_([{ type: 'spotChecks', id: sc.id, data: sc }]); return { ok: false, error: 'انتهت مهلة التحقق' }; }
+    var prof = findRecord_('marketers', s.me.id);
+    if (!prof) return { ok: false, error: 'لا يوجد ملف دوام' };
+    var dc = deviceCheck_(s, d, prof);
+    if (!dc.ok) return dc;
+    if (!d.live || d.live.passed !== true) return { ok: false, error: 'لم يجتز التحقق من الوجه الحي' };
+    var fm = faceDistance_(s.me.id, d.face);
+    if (fm != null && fm > FACE_THRESHOLD) return fail('الوجه لا يطابق وجه الموظف');
+    var dist = null, site = null;
+    if (prof.mode !== 'hq') {
+      if (!d.gps) return { ok: false, error: 'الموقع مطلوب' };
+      var ns = nearestSite_(d.gps, sitesFor_(prof)); if (!ns) return fail('لا توجد مواقع عمل');
+      site = ns.site; dist = Math.round(ns.dist);
+      if (dist > (Number(site.radius) || GEO_RADIUS) + Math.min(Number(d.gps.acc) || 0, 30)) return fail('خارج موقع العمل (' + dist + ' م عن «' + site.name + '»)');
+    }
+    sc.status = 'passed'; sc.answeredAt = now; sc.dist = dist; sc.siteName = site ? site.name : null; sc.photo = String(d.photo || '').slice(0, 80) || null; sc.face = fm; sc.sec = dc.secRec;
+    writeRecords_([{ type: 'spotChecks', id: sc.id, data: sc }]);
+    return { ok: true, data: sc };
+  });
+};
 
 /* ===== قوالب الوجه: سرّية على الخادم فقط (لا تُرسل لأي جهاز) ===== */
 var FACE_THRESHOLD = 0.5;
@@ -577,8 +714,12 @@ ACTIONS.getPhotos = function (req, s) {
   // صور السلفي للحضور: لمسؤول الحضور وصاحبها فقط
   if (!(s.kind === 'staff' && s.me.attManager)) {
     allOf_('attendance').forEach(function (a) { if (a.inPhoto && want[a.inPhoto] && !(s.kind === 'staff' && a.userId === s.me.id)) delete want[a.inPhoto]; });
-    allOf_('attRequests').forEach(function (a) { var ph = a.evidence && a.evidence.photo; if (ph && want[ph] && !(s.kind === 'staff' && a.userId === s.me.id)) delete want[ph]; });
   }
+  var appr = s.kind === 'staff' && isApprover_(s.me);
+  allOf_('attRequests').forEach(function (a) {
+    [a.evidence && a.evidence.photo, a.attachment].forEach(function (ph) { if (ph && want[ph] && !(s.kind === 'staff' && (a.userId === s.me.id || appr || s.me.attManager))) delete want[ph]; });
+  });
+  allOf_('spotChecks').forEach(function (a) { if (a.photo && want[a.photo] && !(s.kind === 'staff' && (a.userId === s.me.id || appr))) delete want[a.photo]; });
   var v = sheet_('photos').getDataRange().getValues();
   for (var i = 1; i < v.length; i++) {
     var id = String(v[i][0]);
@@ -597,7 +738,10 @@ function hhmmOf_(ts) { return ts ? Utilities.formatDate(new Date(ts), 'Asia/Riya
 function attendanceTick() {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return;
-  try { attendanceTickRun_(); } finally { lock.releaseLock(); }
+  try {
+    try { hrTickRun_(); } catch (e) { Logger.log('hr: ' + e); }
+    attendanceTickRun_();
+  } finally { lock.releaseLock(); }
 }
 function attendanceTickRun_() {
   var rows = readRecords_().rows, p = props_();
@@ -607,14 +751,17 @@ function attendanceTickRun_() {
   var atts = allOf_('attendance', rows);
   var nowD = new Date(), nowM = hm_(riyadh_('HH:mm'));
   var today = riyadh_('yyyy-MM-dd'), yest = Utilities.formatDate(new Date(nowD.getTime() - 864e5), 'Asia/Riyadh', 'yyyy-MM-dd');
-  var reports = [];
+  var reports = [], cfg = hrCfg_(), grace = Math.max(0, Number(cfg.grace) || 0);
+  var leaves = allOf_('attRequests', rows).filter(function (r) { return r.status === 'approved' && LEAVE_DAYS.indexOf(r.kind) >= 0; });
+  var onLeave = function (uid, date) { return leaves.filter(function (r) { return r.userId === uid && date >= r.date && date <= (r.dateTo || r.date); })[0] || null; };
   [[today, nowM], [yest, nowM + 1440]].forEach(function (pair) {
     var date = pair[0], cur = pair[1], groups = {};
     var wd = String(new Date(date + 'T12:00:00Z').getUTCDay()); // 5 = الجمعة، 6 = السبت
+    if (isHoliday_(date, cfg)) return; // عطلة رسمية — لا كشوف
     staff.forEach(function (u) {
       if ((profs[u.id].offDays || ['5']).indexOf(wd) >= 0) return; // إجازة أسبوعية
       [1, 2].forEach(function (n) {
-        var sh = shiftOf_(profs[u.id], n), st = hm_(sh.start), en = hm_(sh.end);
+        var sh = shiftOf_(profs[u.id], n, date, cfg), st = hm_(sh.start), en = hm_(sh.end);
         if (st == null || en == null) return;
         if (en <= st) en += 1440; // فترة تمتد بعد منتصف الليل
         [['in', sh.start, st + 6], ['out', sh.end, en + 31]].forEach(function (g) {
@@ -632,10 +779,12 @@ function attendanceTickRun_() {
         atts.forEach(function (x) { if (x.userId === u.id && x.date === date && (Number(x.shift) || 1) === g.n) a = x; });
         var r = { userId: u.id, name: u.name, inAt: a ? a.inAt : null, outAt: a ? a.outAt : null, inDist: a ? a.inDist : null, inPhoto: a ? a.inPhoto : null,
           flags: a ? [].concat((a.inSec && a.inSec.flags) || [], (a.outSec && a.outSec.flags) || []).filter(function (f, i, arr) { return arr.indexOf(f) === i; }) : [] };
-        if (!a) r.status = 'absent';
+        var lv = !a && onLeave(u.id, date);
+        if (lv) { r.status = 'leave'; r.leaveKind = lv.kind; }
+        else if (!a) r.status = 'absent';
         else if (g.kind === 'in') {
           var im = hm_(hhmmOf_(a.inAt)); if (im < g.st - 60) im += 1440;
-          var late = im - g.st; r.status = late > 0 ? 'late' : 'ontime'; if (late > 0) r.lateMin = late;
+          var late = im - g.st; r.status = late > grace ? 'late' : 'ontime'; if (late > grace) r.lateMin = late;
         } else if (!a.outAt) r.status = 'noout';
         else {
           var om = hm_(hhmmOf_(a.outAt)); if (om < g.st) om += 1440;
@@ -653,6 +802,38 @@ function attendanceTickRun_() {
   var to = managers.map(function (m) { return String(m.email || '').trim(); }).filter(function (e) { return /@/.test(e); });
   if (to.length) reports.forEach(function (r) { try { mailReport_(r, to); } catch (e) { Logger.log('mail: ' + e); } });
 }
+/* ===== مهام الموارد البشرية الدورية: التحقق المفاجئ الفائت + تنبيه انتهاء الوثائق (قبل 30 يوماً) ===== */
+function daysUntil_(dateStr, today) { return /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? Math.round((Date.parse(dateStr) - Date.parse(today)) / 864e5) : null; }
+function docAlerts_(today, rows) {
+  var users = {}, out = [];
+  allOf_('users', rows).forEach(function (u) { users[u.id] = u; });
+  var docs = { iqamaEnd: 'الإقامة', contractEnd: 'العقد', probationEnd: 'فترة التجربة', passportEnd: 'الجواز' };
+  allOf_('hrProfiles', rows).forEach(function (h) {
+    var u = users[h.id]; if (!u || u.disabled) return;
+    Object.keys(docs).forEach(function (k) {
+      var dd = daysUntil_(h[k], today);
+      if (dd != null && dd <= 30 && dd >= -7) out.push({ userId: h.id, name: u.name, doc: docs[k], key: k, date: h[k], days: dd });
+    });
+  });
+  return out.sort(function (a, b) { return a.days - b.days; });
+}
+function hrTickRun_() {
+  var now = Date.now(), p = props_(), upd = [];
+  allOf_('spotChecks').forEach(function (sc) { if (sc.status === 'pending' && now > sc.deadline + 60000) { sc.status = 'missed'; upd.push({ type: 'spotChecks', id: sc.id, data: sc }); } });
+  if (upd.length) writeRecords_(upd);
+  var today = riyadh_('yyyy-MM-dd'), key = 'docmail_' + today;
+  if (hm_(riyadh_('HH:mm')) < 7 * 60 || p.getProperty(key)) return;
+  p.setProperty(key, '1');
+  var al = docAlerts_(today);
+  if (!al.length) return;
+  var to = allOf_('users').filter(function (u) { return !u.disabled && (u.keyMaster || u.payroll || (u.approvals || []).indexOf('hr') >= 0); })
+    .map(function (u) { return String(u.email || '').trim(); }).filter(function (e) { return /@/.test(e); });
+  if (!to.length) return;
+  var esc = function (t) { return String(t).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); };
+  var html = '<div dir="rtl" style="font-family:Tahoma,Arial"><h3>تنبيه انتهاء الوثائق — ' + today + '</h3><table cellpadding="6" style="border-collapse:collapse">' +
+    al.map(function (a) { return '<tr style="border-bottom:1px solid #ddd"><td>' + esc(a.name) + '</td><td>' + a.doc + '</td><td>' + a.date + '</td><td style="color:' + (a.days < 0 ? '#b42318' : '#b54708') + '">' + (a.days < 0 ? 'منتهية منذ ' + (-a.days) + ' يوم' : 'باقي ' + a.days + ' يوم') + '</td></tr>'; }).join('') + '</table></div>';
+  try { MailApp.sendEmail({ to: to.join(','), subject: 'تنبيه انتهاء الوثائق (' + al.length + ') — الرصيص', htmlBody: html }); } catch (e) { Logger.log('docmail: ' + e); }
+}
 function photoBlob_(pid) {
   if (!pid) return null;
   var v = sheet_('photos').getDataRange().getValues();
@@ -662,7 +843,7 @@ function photoBlob_(pid) {
 function mailReport_(r, to) {
   var shl = r.shift === 2 ? 'الفترة الثانية' : 'الفترة الأولى';
   var title = (r.kind === 'in' ? 'كشف بداية الدوام' : 'كشف نهاية الدوام') + ' — ' + shl + ' (' + r.time + ') — ' + r.date;
-  var lbl = { ontime: ['حاضر', '#1a7f37'], late: ['متأخر', '#b42318'], absent: ['غائب', '#b42318'], out: ['انصرف', '#1a7f37'], early: ['انصرف مبكراً', '#b42318'], noout: ['لم يبصم انصراف', '#b42318'] };
+  var lbl = { leave: ['في إجازة', '#475467'], ontime: ['حاضر', '#1a7f37'], late: ['متأخر', '#b42318'], absent: ['غائب', '#b42318'], out: ['انصرف', '#1a7f37'], early: ['انصرف مبكراً', '#b42318'], noout: ['لم يبصم انصراف', '#b42318'] };
   var imgs = {}, n = 0;
   var trs = r.rows.map(function (x) {
     var L = lbl[x.status] || [x.status, '#333'], extra = x.lateMin ? ' ' + x.lateMin + ' د' : x.earlyMin ? ' ' + x.earlyMin + ' د' : '';
