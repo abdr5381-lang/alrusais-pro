@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.0 — الموارد البشرية والرواتب';
+const APP_VERSION = '3.0.1 — موقع أسرع وخريطة أوضح';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -973,7 +973,7 @@ function mapPicker(opts) {
     ov.innerHTML = `<div class="mtop"><button class="ib" id="mpx">${ic('back')}</button><b>${esc(opts.title || 'تحديد الموقع')}</b></div>
       <div class="mwrap"><div id="mapbox"></div>
         <svg class="pin" viewBox="0 0 34 46"><path d="M17 45s15-15.6 15-27A15 15 0 0 0 2 18c0 11.4 15 27 15 27z" fill="#C9A45C" stroke="#0B1730" stroke-width="2"/><circle cx="17" cy="18" r="6" fill="#0B1730"/></svg>
-        <div class="lyr"><button id="ly1" class="on">قمر صناعي</button><button id="ly2">خريطة</button></div></div>
+        <div class="lyr"><button id="ly1" class="on">قمر صناعي</button><button id="ly3">قمر 2</button><button id="ly2">خريطة</button></div></div>
       <div class="mbot"><div class="coords" id="mpc">—</div><div class="muted center" id="mpa">حرّك الخريطة حتى يكون الدبوس على المكان الصحيح بالضبط</div>
         <div class="row" style="margin-top:6px"><button class="btn sm sec" id="mpme">📍 موقعي الحالي</button><button class="btn sm sec" id="mpg">فتح في خرائط جوجل</button></div>
         <label>أو الصق رابطاً أو إحداثيات من خرائط جوجل</label><div class="row"><input id="mpi" placeholder="24.7136, 46.6753" style="direction:ltr;margin:0"><button class="btn sm" id="mpgo">انتقال</button></div>
@@ -981,11 +981,15 @@ function mapPicker(opts) {
     ov.classList.add('on');
     if (MAP) { try { MAP.remove(); } catch (e) {} MAP = null; }
     MAP = L.map('mapbox', { zoomControl: true, attributionControl: true }).setView([opts.lat || 24.7136, opts.lng || 46.6753], opts.lat ? 19 : 12);
-    const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Esri' });
-    const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 19, attribution: '© OpenStreetMap' });
-    sat.addTo(MAP);
-    $('#ly1').onclick = () => { MAP.removeLayer(osm); sat.addTo(MAP); $('#ly1').classList.add('on'); $('#ly2').classList.remove('on'); };
-    $('#ly2').onclick = () => { MAP.removeLayer(sat); osm.addTo(MAP); $('#ly2').classList.add('on'); $('#ly1').classList.remove('on'); };
+    // صور Esri Clarity (أحدث وأوضح) + أسماء الشوارع فوقها، مع بديل الصور العادية وخريطة الشوارع
+    const lbl = () => L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19 });
+    const LY = {
+      ly1: L.layerGroup([L.tileLayer('https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri Clarity' }), lbl()]),
+      ly3: L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri' }), lbl()]),
+      ly2: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 21, maxNativeZoom: 19, attribution: '© OpenStreetMap' })
+    };
+    LY.ly1.addTo(MAP);
+    Object.keys(LY).forEach(k => { $('#' + k).onclick = () => { Object.keys(LY).forEach(j => { MAP.removeLayer(LY[j]); $('#' + j).classList.toggle('on', j === k); }); LY[k].addTo(MAP); }; });
     let accCircle = null;
     const upd = () => { const c = MAP.getCenter(); $('#mpc').textContent = `${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`; };
     MAP.on('move', upd); upd();
@@ -1052,9 +1056,16 @@ const sitesTxt = p => { const L = mySites(p); return L.length ? L.map(x => `${es
 const shiftTxt = p => shiftsOf(p).map(x => `${x.start}–${x.end}`).join(' و ') || '—';
 let nativeFixWait = null;
 window.onNativeFix = (lat, lng, acc, err, mock) => {
+  if (lat != null) GPS = { lat, lng, acc, t: Date.now(), mock: !!mock, native: true };
   const w = nativeFixWait; nativeFixWait = null; if (!w) return;
-  if (lat != null) { GPS = { lat, lng, acc, t: Date.now(), mock: !!mock }; w({ fix: GPS }); } else w({ err });
+  if (lat != null) w({ fix: GPS }); else w({ err });
 };
+// تجهيز الموقع مسبقاً عند فتح شاشة الحضور — فيكون جاهزاً لحظة الضغط على الزر
+let warmAt = 0;
+function warmLocation() {
+  if (!A || !A.getLocation || nativeFixWait || Date.now() - warmAt < 15000) return;
+  warmAt = Date.now(); try { A.getLocation(); } catch (e) {}
+}
 // ===== طبقة الأمان (من تطبيق الأندرويد) =====
 function secInfo() { try { return A && A.securityInfo ? JSON.parse(A.securityInfo()) : null; } catch (e) { return null; } }
 const FLAG_AR = { vpn: 'VPN مفعّل', dev: 'خيارات المطوّر مفعّلة', adb: 'تصحيح USB مفعّل', enrolled: 'أول تسجيل لوجه الموظف — راجع الصورة', cloned: 'عدّاد بصمة الجهاز غير طبيعي' };
@@ -1088,23 +1099,30 @@ function stampImage(dataUrl, lines) {
     im.src = dataUrl;
   });
 }
-function browserFix() {
+function browserFix(maxMs = 15000) {
+  // نراقب القراءات المتتالية ونأخذ أدقها: 15 م فوراً، 25 م بعد 3 ثوانٍ، 40 م بعد 7 ثوانٍ
   return new Promise(res => {
     if (!navigator.geolocation) return res(null);
-    const start = Date.now(); let done = false;
-    const fin = v => { if (done) return; done = true; clearInterval(iv); clearTimeout(to); res(v); };
-    const iv = setInterval(() => { if (GPS && GPS.t >= start) fin(GPS); }, 250);
-    const to = setTimeout(() => fin(GPS && Date.now() - GPS.t < 15000 ? GPS : null), 25000);
-    navigator.geolocation.getCurrentPosition(p => { GPS = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; fin(GPS); },
-      () => {}, { enableHighAccuracy: true, timeout: 24000, maximumAge: 0 });
+    const start = Date.now(); let done = false, best = null, wid = null;
+    const fin = v => { if (done) return; done = true; clearInterval(iv); clearTimeout(to); if (wid != null) navigator.geolocation.clearWatch(wid); res(v); };
+    const good = () => { if (!best) return; const el = Date.now() - start; if (best.acc <= 15 || (el > 3000 && best.acc <= 25) || (el > 7000 && best.acc <= 40)) fin(best); };
+    const iv = setInterval(good, 500);
+    const to = setTimeout(() => fin(best || (GPS && Date.now() - GPS.t < 15000 ? GPS : null)), maxMs);
+    try {
+      wid = navigator.geolocation.watchPosition(p => {
+        const f = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() };
+        if (!best || f.acc <= best.acc) { best = f; GPS = f; } good();
+      }, () => {}, { enableHighAccuracy: true, timeout: maxMs, maximumAge: 0 });
+    } catch (e) { fin(null); }
   });
 }
 async function freshFix() {
   // قراءة موقع حديثة — من نظام أندرويد مباشرة (أدق)، وإلا من المتصفح
   if (A && A.getLocation) {
+    if (GPS && GPS.native && Date.now() - GPS.t < 20000 && GPS.acc <= 20) return GPS; // جاهز مسبقاً
     const r = await new Promise(res => {
       nativeFixWait = res;
-      setTimeout(() => { if (nativeFixWait === res) { nativeFixWait = null; res({ err: 'timeout' }); } }, 30000);
+      setTimeout(() => { if (nativeFixWait === res) { nativeFixWait = null; res({ err: 'timeout' }); } }, 23000);
       A.getLocation();
     });
     if (r.fix) return r.fix;
@@ -1116,7 +1134,7 @@ async function freshFix() {
       modal(`<h2 class="bad">📍 صلاحية الموقع غير مفعّلة</h2><p>اسمح للتطبيق بالوصول إلى الموقع: الأذونات ← الموقع ← السماح أثناء الاستخدام + «موقع دقيق».</p><button class="btn" onclick="Android.openSettings();this.closest('.modal').remove()">فتح الإعدادات</button>`);
       return null;
     }
-    const b = await browserFix(); if (b) return b;
+    const b = await browserFix(8000); if (b) return b;
     toast('تعذّر تحديد الموقع — اخرج لمكان مكشوف أو قرب النافذة وأعد المحاولة');
     return null;
   }
@@ -1255,7 +1273,7 @@ async function marketingHome() {
   $('#app').innerHTML = hdr('شركة منصور الرصيص', false) + `<div class="wrap">
   <div class="card"><b>${ic('pending')} دوام اليوم — ${todayStr()}</b>
     <div class="muted">موقع العمل: ${sitesTxt(p) || (p.mode === 'hq' ? 'المقر الرئيسي' : 'لم يُحدَّد بعد — تواصل مع الإدارة')}</div>${inRamadan(todayStr()) ? '<div class="muted">🌙 دوام رمضان (6 ساعات)</div>' : ''}</div>
-  ${spotBanner()}
+  ${(warmLocation(), '')}${spotBanner()}
   ${!A && CLOUD ? waCard() : ''}${offQueueN ? `<div class="card" style="border-color:var(--gold)">📴 ${offQueueN} بصمة محفوظة على الجهاز بانتظار الإنترنت</div>` : ''}
   ${isOffDay(p) ? '<div class="card"><b>اليوم إجازة أسبوعية</b></div>' : ''}${isHoliday(todayStr()) ? '<div class="card"><b>🎉 اليوم عطلة رسمية</b></div>' : ''}
   ${L.map(card).join('') || '<div class="card bad">لم يُحدَّد دوامك بعد — تواصل مع الإدارة</div>'}

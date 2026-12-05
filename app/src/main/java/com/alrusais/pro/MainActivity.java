@@ -9,6 +9,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.location.Location;
+import com.google.android.gms.location.FusedLocationProviderClient;
+import com.google.android.gms.location.LocationCallback;
+import com.google.android.gms.location.LocationRequest;
+import com.google.android.gms.location.LocationResult;
+import com.google.android.gms.location.LocationServices;
+import com.google.android.gms.location.Priority;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.net.ConnectivityManager;
@@ -70,6 +76,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean pendingNativeLoc = false;
     private Location bestLoc = null;
     private boolean locRunning = false;
+    private Runnable fusedStop = null;
     private boolean anyMock = false;
 
     // شاشة كشف الحيوية — النتيجة تُرسل للواجهة
@@ -285,6 +292,7 @@ public class MainActivity extends AppCompatActivity {
                 if (!locRunning) return;
                 locRunning = false;
                 try { lm.removeUpdates(holder[0]); } catch (Exception ignored) {}
+                if (fusedStop != null) { fusedStop.run(); fusedStop = null; }
                 h.removeCallbacksAndMessages(null);
                 if (bestLoc != null) sendFix(bestLoc, null);
                 else {
@@ -299,26 +307,47 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         };
+        final Runnable[] check = new Runnable[1];
+        check[0] = () -> {
+            if (!locRunning || bestLoc == null) return;
+            long el = System.currentTimeMillis() - t0;
+            float a = bestLoc.getAccuracy();
+            // سريع: دقة 12 م فوراً، أو 20 م بعد 3 ثوانٍ، أو 35 م بعد 7 ثوانٍ
+            if (a <= 12 || (el > 3000 && a <= 20) || (el > 7000 && a <= 35)) finish.run();
+        };
+        final java.util.function.Consumer<Location> take = l -> {
+            if (l == null || !locRunning) return;
+            if (isMockLoc(l)) anyMock = true;
+            if (SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos() > 10_000_000_000L) return; // قراءة قديمة
+            if (bestLoc == null || l.getAccuracy() <= bestLoc.getAccuracy()) bestLoc = l;
+            check[0].run();
+        };
         holder[0] = new LocationListener() {
-            @Override public void onLocationChanged(@NonNull Location l) {
-                if (isMockLoc(l)) anyMock = true;
-                if (bestLoc == null || l.getAccuracy() <= bestLoc.getAccuracy()) bestLoc = l;
-                long el = System.currentTimeMillis() - t0;
-                // نكتفي بدقة 10 م أو أقل، أو أفضل قراءة بعد 8 ثوانٍ
-                if (bestLoc.getAccuracy() <= 10 || (el > 8000 && bestLoc.getAccuracy() <= 30)) finish.run();
-            }
+            @Override public void onLocationChanged(@NonNull Location l) { take.accept(l); }
             @Override public void onProviderEnabled(@NonNull String provider) {}
             @Override public void onProviderDisabled(@NonNull String provider) {}
             @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
         };
         boolean any = false;
+        // خدمات جوجل للموقع (Fused): تدمج GPS والواي فاي والأبراج — أسرع وأدق داخل المباني
+        try {
+            final FusedLocationProviderClient fc = LocationServices.getFusedLocationProviderClient(this);
+            final LocationCallback cb = new LocationCallback() {
+                @Override public void onLocationResult(@NonNull LocationResult r) { for (Location l : r.getLocations()) take.accept(l); }
+            };
+            fc.requestLocationUpdates(new LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 500).setMinUpdateIntervalMillis(200).setWaitForAccurateLocation(false).build(), cb, Looper.getMainLooper());
+            fusedStop = () -> { try { fc.removeLocationUpdates(cb); } catch (Exception ignored) {} };
+            any = true;
+        } catch (Throwable ignored) { fusedStop = null; }
         for (String pr : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
             try {
-                if (lm.isProviderEnabled(pr)) { lm.requestLocationUpdates(pr, 500, 0, holder[0], Looper.getMainLooper()); any = true; }
+                if (lm.isProviderEnabled(pr)) { lm.requestLocationUpdates(pr, 300, 0, holder[0], Looper.getMainLooper()); any = true; }
             } catch (Exception ignored) {}
         }
         if (!any) { locRunning = false; sendFix(null, "off"); return; }
-        h.postDelayed(finish, 25000);
+        // إعادة فحص كل ثانية حتى لو لم تصل قراءة جديدة (لتطبيق مهلة 3 و7 ثوانٍ)
+        for (int i = 1; i <= 20; i++) h.postDelayed(check[0], i * 1000L);
+        h.postDelayed(finish, 20000);
     }
 
     private void grantVideo(PermissionRequest request) {

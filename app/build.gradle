@@ -10,8 +10,8 @@ android {
         applicationId 'com.alrusais.pro'
         minSdk 26
         targetSdk 34
-        versionCode 12
-        versionName '3.0.0'
+        versionCode 13
+        versionName '3.0.1'
     }
 
     // مفتاح توقيع ثابت محفوظ في GitHub Secrets (ALRUSAIS_KEYSTORE و ALRUSAIS_KEYSTORE_PASSWORD)
@@ -68,4 +68,5 @@ dependencies {
     implementation "androidx.camera:camera-lifecycle:$camerax"
     implementation "androidx.camera:camera-view:$camerax"
     implementation 'com.google.mlkit:face-detection:16.1.6'
+    implementation 'com.google.android.gms:play-services-location:21.3.0'
 }

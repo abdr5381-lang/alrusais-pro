@@ -1,5 +1,5 @@
 /* عامل الخدمة: يجعل التطبيق يفتح ويسجّل البصمة دون إنترنت (الآيفون والكمبيوتر) */
-const CACHE = 'alrusais-3.0';
+const CACHE = 'alrusais-3.0.1';
 const MODELS = ['tiny_face_detector_model', 'face_landmark_68_model', 'face_recognition_model', 'face_expression_model'];
 const CORE = ['./', 'index.html', 'app.js', 'hr.js', 'app.css', 'face.js', 'manifest.json', 'logo.png', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'lib/leaflet.js', 'lib/leaflet.css', 'lib/faceapi/face-api.js']
