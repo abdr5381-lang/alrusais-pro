@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.8 — المسميات الوظيفية والصلاحيات';
+const APP_VERSION = '3.9 — لوحة القيادة والقائمة الجانبية';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -296,6 +296,7 @@ function hdr(title, back = true) {
     <button class="ib" onclick="logout()">${ic('logout')}</button></div>${ME && ME.role === 'admin' && can('settings') ? `<div class="hdr2"><button class="tb" onclick="openSettings('b')">${ic('settings')} الإعدادات</button>${ME.keyMaster ? `<button class="tb" onclick="openSettings('s')">${ic('users')} المستخدمون</button>` : ''}</div>` : ''}`;
 }
 function renderHeaderSync() {
+  try { renderBnav(); } catch (e) {}
   const b = $('#sync'); if (!b) return;
   const n = diffCount();
   if (!navigator.onLine) b.innerHTML = `${ic('offline')}<small>${n}</small>`;
@@ -508,33 +509,7 @@ window.showNotifs = async () => {
 function modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="sheet">${html}<button class="btn sec" onclick="this.closest('.modal').remove()">إغلاق</button></div>`; m.onclick = e => { if (e.target === m) m.remove(); }; document.body.appendChild(m); return m; }
 
 /* ================= الواجهة الرئيسية ================= */
-function home() {
-  const U = S.units, tot = U.length, ready = U.filter(u => u.status === 'vacant_ready').length, maint = U.filter(u => u.status === 'maint').length, pend = S.inspections.filter(i => i.status === 'pending').length;
-  $('#app').innerHTML = hdr('شركة منصور الرصيص', false) + `<div class="wrap">
-  ${ME.keyMaster ? `<button class="act gold" style="width:100%;min-height:70px;margin-bottom:12px" onclick="view(rbacCenter)">${hexIc('users', true)}<b>الموارد البشرية والصلاحيات</b><small>إضافة موظف بمسمى وظيفي • شاشة دخول تلقائية • صلاحيات ونطاق العمائر</small></button>` : ''}
-  ${can('dash') ? `<div class="kpis">
-    <div class="kpi" onclick="view(unitList,'all')">${ic('units','kic')}<div class="n">${tot}</div><div class="l">إجمالي الوحدات</div></div>
-    <div class="kpi" onclick="view(unitList,'vacant_ready')">${ic('ready','kic')}<div class="n">${ready}</div><div class="l">شقق شاغرة جاهزة · ${tot ? Math.round(ready / tot * 100) : 0}%</div></div>
-    <div class="kpi" onclick="view(unitList,'maint')">${ic('tools','kic')}<div class="n">${maint}</div><div class="l">تحت الصيانة / التأهيل</div></div>
-    <div class="kpi" onclick="view(pendingList)">${ic('pending','kic')}<div class="n">${pend}</div><div class="l">مطابقات بانتظار الاعتماد</div></div>
-  </div>` : ''}
-  <div class="grid">
-    ${can('units') ? `<button class="act" onclick="view(fieldStart)">${hexIc('field')}<b>بدء مطابقة ميدانية</b><small>الجرد الإلزامي — العمائر القريبة</small></button>` : ''}
-    ${ME.vault ? `<button class="act gold" onclick="openVault()">${hexIc('vault', true)}<b>خزنة الجرد والأصول</b><small>قفل البصمة — 3 أشخاص فقط</small></button>` : ''}
-    ${can('maint') ? `<button class="act" onclick="view(maintAdmin)">${hexIc('maint')}<b>الصيانة والبلاغات</b><small>أوامر العمل وحالة الإنجاز</small></button>` : ''}
-    ${can('field') ? `<button class="act" onclick="view(fieldRadar)">${hexIc('field')}<b>رادار المعاينات الميدانية</b><small>الشواغر القريبة (GPS) والحجز المبدئي</small></button>` : ''}
-    ${can('collect') && !can('contracts') || can('collect') && Array.isArray(ME.perms) ? `<button class="act" onclick="view(collectView)">${hexIc('pending')}<b>التحصيل وجدولة الدفعات</b><small>المتأخرات والتذكيرات وتسجيل السداد</small></button>` : ''}
-    ${can('leasing') ? `<button class="act" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشاغر الجاهز + واتساب</small></button>` : ''}
-    ${!Array.isArray(ME.perms) || ME.keyMaster ? `<button class="act" style="grid-column:span 2;min-height:90px" onclick="view(marketingTeam)">${hexIc('pending')}<b>الحضور والانصراف</b><small>الموظفون، الدوام، مواقع العمل</small></button>
-    <button class="act" style="grid-column:span 2;min-height:70px" onclick="view(siteCodeView)">${hexIc('pending')}<b>رمز الموقع المتغيّر</b><small>يُعرض للموظفين عند الحضور — يتجدد كل 30 ثانية</small></button>` : ''}
-    ${ctHomeBtn()}
-    ${hoHomeBtn()}
-    ${hrBtn(true)}
-    ${ME.attManager ? `<button class="act gold" style="grid-column:span 2;min-height:90px" onclick="openAttCenter()">${hexIc('vault', true)}<b>كشوف الحضور والانصراف</b><small>للمسؤول فقط — ${(S.attReports || []).filter(r => r.date === todayStr()).length} كشف اليوم</small></button>` : ''}
-  </div>
-  </div>`;
-  renderHeaderSync();
-}
+function home() { return homeV2(); }
 
 function unitList(filter) {
   const list = S.units.filter(u => filter === 'all' || u.status === filter);
