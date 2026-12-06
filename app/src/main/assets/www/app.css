@@ -110,7 +110,7 @@ h2 .i{width:22px;height:22px;vertical-align:-4px}
 @font-face{font-family:Tajawal;src:url(lib/fonts/Tajawal-Medium.ttf) format("truetype");font-weight:500;font-display:swap}
 @font-face{font-family:Tajawal;src:url(lib/fonts/Tajawal-Bold.ttf) format("truetype");font-weight:700;font-display:swap}
 @font-face{font-family:Tajawal;src:url(lib/fonts/Tajawal-ExtraBold.ttf) format("truetype");font-weight:800;font-display:swap}
-.tn{--bg:#0b1326;--card:#131f3a;--bd:#24355b;--g:#d4af37;--gl:#e6c665;--gdim:rgba(212,175,55,.14);--mt:#94a3b8;--ok:#10b981;--bad:#ef4444;
+.tn{--bg:#080f20;--card:#131f3a;--bd:#24355b;--g:#d4af37;--gl:#e6c665;--gdim:rgba(212,175,55,.14);--mt:#94a3b8;--ok:#10b981;--bad:#ef4444;
   font-family:Tajawal,"Noto Kufi Arabic",Tahoma,sans-serif;background:var(--bg);min-height:100vh;padding:18px 16px 40px;max-width:520px;margin:0 auto;color:#fff}
 .tn button,.tn input,.tn select,.tn textarea{font-family:inherit}
 .tn-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;gap:10px}
@@ -217,3 +217,22 @@ h2 .i{width:22px;height:22px;vertical-align:-4px}
 .tk-closed{padding:14px;text-align:center;color:#94a3b8;background:#131f3a;border-top:1px solid #24355b;font-size:13px}
 .tk-pvs#tkPv{padding-inline:14px;background:#131f3a}
 :root{--bg:#0b1326;--card:#131f3a;--bd:#24355b;--g:#d4af37;--gl:#e6c665;--gdim:rgba(212,175,55,.14);--mt:#94a3b8;--ok:#10b981;--bad:#ef4444}
+/* بوابة المستأجر: شريط الملخص والتبويبات وشبكة الجرد والتقييم */
+.tn .gold{color:var(--gl)}.tn .ok{color:var(--ok)}.tn .bad{color:var(--bad)}
+.tn-sum{background:linear-gradient(135deg,#162444,#0f1930);border:1px solid rgba(212,175,55,.35);border-radius:15px;padding:12px 14px;margin-bottom:14px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tn-sum>div+div{border-right:1px solid var(--bd);padding-right:10px}
+.tn-sum small{display:block;color:var(--mt);font-size:11px;margin-bottom:3px}.tn-sum strong{font-size:13.5px}
+.tn-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:#050a16;padding:5px;border-radius:13px;border:1px solid var(--bd);margin-bottom:14px;position:sticky;top:6px;z-index:4}
+.tn-tabs button{padding:10px 4px;border:none;border-radius:9px;background:transparent;color:var(--mt);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px}
+.tn-tabs button.on{background:var(--g);color:#080f20}
+.tn-view[hidden]{display:none}
+.tn-igrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.tn-igrid .tn-ph{width:auto;height:110px}
+.tn-mb{display:flex;align-items:center;justify-content:center;gap:6px}
+.tn-gold{display:flex;align-items:center;justify-content:center;gap:7px}
+.tn-ib.spin svg{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.tk-st.cancel{background:rgba(148,163,184,.18);color:#cbd5e1}
+.tk-rate{background:#131f3a;border:1px solid #24355b;border-radius:12px;padding:12px;margin-top:8px;text-align:center}
+.tk-rate b{font-size:12.5px;color:#e8c968}.tk-rate small{font-size:11.5px;color:#94a3b8}
+.tk-stars{display:flex;justify-content:center;gap:6px;margin:6px 0}
+.tk-stars button{font-size:28px;background:none;border:none;color:#475569;padding:0 2px;line-height:1}
+.tk-stars button.lit{color:#d4af37}

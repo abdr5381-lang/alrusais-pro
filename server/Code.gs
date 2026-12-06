@@ -274,7 +274,7 @@ function emergencyMail_(t) {
 }
 
 /* ===== محادثة بلاغ الصيانة بين المستأجر والإدارة/الفني + عرض السعر وموافقة المستأجر ===== */
-var TK_ST = ['open', 'progress', 'quote', 'arrived', 'closed'];
+var TK_ST = ['open', 'progress', 'quote', 'arrived', 'closed', 'cancelled'];
 function ticketAccess_(t, s) {
   if (!t) return false;
   if (s.kind === 'tenant') return t.unitId === s.unitId && t.from === 'tenant';
@@ -321,10 +321,25 @@ ACTIONS.ticketUpdate = function (req, s) {
       if (d.status === 'quote') return { ok: false, error: 'أدخل مبلغ عرض السعر' };
       t.status = d.status;
       if (d.status === 'closed') t.closedAt = t.closedAt || Date.now();
-      notes.push({ open: 'الحالة: جديد', progress: 'الحالة: قيد التنفيذ', arrived: 'الفني في الموقع', closed: 'تم الإصلاح ✔' }[d.status]);
+      notes.push({ open: 'الحالة: جديد', progress: 'الحالة: قيد التنفيذ', arrived: 'الفني في الموقع', closed: 'تم الإصلاح ✔', cancelled: 'أُلغي البلاغ' }[d.status]);
     }
     if (!notes.length) return { ok: true, ticket: t };
     ticketMsg_(t, s, notes.join(' · '), [], { sys: true });
+    writeRecords_([{ type: 'tickets', id: t.id, data: t }]);
+    return { ok: true, ticket: t };
+  });
+};
+// تقييم المستأجر لخدمة الصيانة بعد الإصلاح (1–5 نجوم)
+ACTIONS.ticketRate = function (req, s) {
+  if (s.kind !== 'tenant') return { ok: false, error: 'غير مسموح' };
+  var n = Math.round(Number(req.stars));
+  if (!(n >= 1 && n <= 5)) return { ok: false, error: 'اختر من 1 إلى 5 نجوم' };
+  return locked_(function () {
+    var t = findRecord_('tickets', String(req.id || ''));
+    if (!ticketAccess_(t, s) || t.status !== 'closed') return { ok: false, error: 'التقييم متاح بعد إغلاق البلاغ' };
+    var first = !t.rating;
+    t.rating = n; t.ratedAt = Date.now(); t.ratingNote = String(req.note || '').slice(0, 300);
+    if (first) ticketMsg_(t, s, 'قيّم المستأجر الخدمة: ' + new Array(n + 1).join('★') + ' (' + n + '/5)' + (t.ratingNote ? ' — ' + t.ratingNote : ''), [], { sys: true });
     writeRecords_([{ type: 'tickets', id: t.id, data: t }]);
     return { ok: true, ticket: t };
   });
@@ -336,8 +351,9 @@ ACTIONS.ticketQuote = function (req, s) {
     if (!ticketAccess_(t, s) || !t.quote || t.quote.status !== 'pending') return { ok: false, error: 'لا يوجد عرض سعر بانتظار موافقتك' };
     var yes = req.decision === 'approve';
     t.quote.status = yes ? 'approved' : 'rejected'; t.quote.decidedAt = Date.now();
-    t.status = yes ? 'progress' : 'open';
-    ticketMsg_(t, s, yes ? '✔ أوافق على عرض السعر (' + t.quote.amount + ' ر.س) — يمكنكم البدء' : '✕ أعتذر عن عرض السعر' + (req.note ? ' — ' + String(req.note).slice(0, 200) : ''), [], { sys: true });
+    t.status = yes ? 'progress' : 'cancelled';
+    if (!yes) t.closedAt = Date.now();
+    ticketMsg_(t, s, yes ? '✔ أوافق على عرض السعر (' + t.quote.amount + ' ر.س) — يمكنكم البدء' : '✕ أرغب بإلغاء الطلب (رفض عرض السعر)' + (req.note ? ' — ' + String(req.note).slice(0, 200) : ''), [], { sys: true });
     writeRecords_([{ type: 'tickets', id: t.id, data: t }]);
     return { ok: true, ticket: t };
   });
@@ -447,7 +463,7 @@ ACTIONS.push = function (req, s) {
       // محادثة البلاغ وعرض السعر تُعدَّل عبر الخادم فقط — لا تُمسح بنسخة قديمة من جوال
       if (ok && x.type === 'tickets' && s.kind === 'staff' && x.data) {
         var ct = findRecord_('tickets', x.id);
-        if (ct) ['messages', 'quote', 'contractId', 'mtype', 'media', 'visit', 'priority', 'from'].forEach(function (k) { if (ct[k] !== undefined) x.data[k] = ct[k]; });
+        if (ct) ['messages', 'quote', 'rating', 'ratedAt', 'ratingNote', 'contractId', 'mtype', 'media', 'visit', 'priority', 'from'].forEach(function (k) { if (ct[k] !== undefined) x.data[k] = ct[k]; });
       }
       (ok ? accepted : rejected).push(x);
     });

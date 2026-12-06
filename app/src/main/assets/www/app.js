@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.2 — محادثة البلاغات والكاميرا';
+const APP_VERSION = '3.3 — بوابة المستأجر بالتبويبات';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -742,7 +742,7 @@ function maintAdmin() {
   tkAdminList();
 }
 window.maintAdmin = maintAdmin;
-const TST = { open: 'جديد', progress: 'قيد التنفيذ', quote: 'بانتظار موافقة السعر', arrived: 'الفني في الموقع', closed: 'مغلق' };
+const TST = { open: 'جديد', progress: 'قيد التنفيذ', quote: 'بانتظار موافقة السعر', arrived: 'الفني في الموقع', closed: 'مغلق', cancelled: 'ملغي' };
 function ticketCard(t, admin) {
   const MT = { warranty: '🆕 ضمان استلام (مجانية)', emergency: '🚨 طارئة', paid: '💳 مدفوعة' };
   return `<div class="card"${t.priority === 'urgent' && t.status !== 'closed' ? ' style="border-color:#e07070"' : ''}>${t.mtype ? `<div class="muted" style="margin-bottom:4px"><b style="color:${t.mtype === 'emergency' ? '#e07070' : 'var(--gold2)'}">${MT[t.mtype]}</b>${t.visit ? ' · الزيارة: ' + esc(t.visit) : ''}</div>` : ''}<div class="row"><b class="sp">${esc(t.title)}</b><span class="pill ${t.status === 'closed' ? 'st-rented' : t.status === 'arrived' ? 'st-vacant_ready' : 'st-maint'}">${TST[t.status]}</span></div>
@@ -763,7 +763,7 @@ window.newTicket = async () => {
 };
 // واجهة الفني المعزولة: لا يرى إلا مهامه
 function techHome() {
-  const L = S.tickets.filter(t => t.techId === ME.id && t.status !== 'closed');
+  const L = S.tickets.filter(t => t.techId === ME.id && t.status !== 'closed' && t.status !== 'cancelled');
   $('#app').innerHTML = hdr('قائمة مهامي اليومية', false) + `<div class="wrap">
   ${L.map(t => `${ticketCard(t, false)}<div class="card" style="margin-top:-6px"><button class="btn sec" onclick="openTicket('${t.id}')">💬 المحادثة مع المستأجر والإدارة (${tkMsgs(t).length})</button>
     ${t.status === 'open' ? `<button class="btn" onclick="arrived('${t.id}')">${ic('pin')} وصلت الموقع</button>` : `
@@ -845,7 +845,7 @@ window.editB = id => { const b = id ? bld(id) : {}; form(id ? 'تعديل عما
 window.addUnits = id => form('إضافة وحدات', [{ k: 'from', l: 'من رقم', v: 1, t: 'number' }, { k: 'to', l: 'إلى رقم', v: 10, t: 'number' }, { k: 'type', l: 'النوع', v: 'سكني', opts: [['سكني', 'سكني'], ['تجاري', 'تجاري']] }],
   o => { for (let n = o.from; n <= o.to; n++) S.units.push({ id: uid(), bId: id, no: String(n), type: o.type, status: 'vacant_check', value: 0, rent: 0, lastCheck: null }); toast(`تمت إضافة ${o.to - o.from + 1} وحدة`); });
 window.editU = id => { const u = unit(id); form('وحدة ' + u.no, [{ k: 'no', l: 'رقم الشقة', v: u.no }, { k: 'type', l: 'النوع', v: u.type, opts: [['سكني', 'سكني'], ['تجاري', 'تجاري']] }, { k: 'status', l: 'الحالة', v: u.status, opts: Object.entries(STATUS) }, { k: 'value', l: 'القيمة التقديرية', v: u.value, t: 'number' }, { k: 'rent', l: 'الإيجار السنوي', v: u.rent, t: 'number' }], o => { Object.assign(u, o); }, `<button class="btn red" onclick="delU('${id}')">حذف هذه الوحدة</button>`); };
-window.editC = id => { const c = id ? S.contracts.find(x => x.id === id) : {}; form(id ? 'تعديل عقد' : 'عقد جديد', [{ k: 'no', l: 'رقم العقد', v: c.no }, { k: 'unitId', l: 'الوحدة', v: c.unitId, opts: S.units.map(u => [u.id, unitLabel(u)]) }, { k: 'tenant', l: 'اسم المستأجر', v: c.tenant }, { k: 'phone', l: 'جوال المستأجر', v: c.phone }, { k: 'start', l: 'بداية العقد', v: c.start, t: 'date' }, { k: 'end', l: 'نهاية العقد', v: c.end, t: 'date' }, { k: 'deposit', l: 'مبلغ التأمين', v: c.deposit || 0, t: 'number' }, { k: 'fileUrl', l: 'رابط ملف العقد (منصة إيجار / PDF) — اختياري', v: c.fileUrl || '' }],
+window.editC = id => { const c = id ? S.contracts.find(x => x.id === id) : {}; form(id ? 'تعديل عقد' : 'عقد جديد', [{ k: 'no', l: 'رقم العقد', v: c.no }, { k: 'unitId', l: 'الوحدة', v: c.unitId, opts: S.units.map(u => [u.id, unitLabel(u)]) }, { k: 'tenant', l: 'اسم المستأجر', v: c.tenant }, { k: 'phone', l: 'جوال المستأجر', v: c.phone }, { k: 'start', l: 'بداية العقد', v: c.start, t: 'date' }, { k: 'end', l: 'نهاية العقد', v: c.end, t: 'date' }, { k: 'deposit', l: 'مبلغ التأمين', v: c.deposit || 0, t: 'number' }, { k: 'fileUrl', l: 'رابط ملف العقد (منصة إيجار / PDF) — اختياري', v: c.fileUrl || '' }, { k: 'nextPay', l: 'تاريخ الدفعة القادمة (يظهر للمستأجر)', v: c.nextPay || '', t: 'date' }, { k: 'nextPayPaid', l: 'حالة الدفعة القادمة', v: c.nextPayPaid ? '1' : '', opts: [['', 'غير مسددة'], ['1', 'مسددة ✔']] }],
   o => { if (!o.no || !o.tenant || !o.phone || !o.end) { toast('أكمل البيانات'); return false; } if (id) Object.assign(c, o); else { S.contracts.push({ id: uid(), signed: false, ...o }); const u = unit(o.unitId); if (u) u.status = 'rented'; } }); };
 window.editUser = id => { if (!ME.keyMaster) return toast('إدارة المستخدمين والرموز للمهندس عبدالرؤوف فقط'); const u = id ? user(id) : {};
   if (CLOUD) return editUserCloud(id, u);

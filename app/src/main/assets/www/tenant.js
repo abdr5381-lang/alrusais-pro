@@ -6,9 +6,17 @@ const TN_MT = {
   emergency: { ic: '🚨', l: 'صيانة طارئة', sub: 'أولوية قصوى 24/7', hint: 'للحالات العاجلة: تسريب مياه، انقطاع كهرباء، تعطل التكييف. يُبلَّغ فريق الصيانة فوراً.' },
   paid: { ic: '💳', l: 'صيانة مدفوعة', sub: 'حسب التسعيرة', hint: 'للطلبات الإضافية أو الناتجة عن الاستخدام — تصلك التسعيرة للموافقة قبل التنفيذ.' }
 };
+const TN_IC = {
+  sync: '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>',
+  wrench: '<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
+  img: '<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>',
+  doc: '<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15l2 2 4-4"/></svg>',
+  cam: '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
+  bolt: '<svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>'
+};
 const TN_VISIT = ['في أقرب وقت ممكن', 'صباحاً (9 ص – 12 م)', 'ظهراً (12 م – 4 م)', 'مساءً (4 م – 9 م)'];
 const TN_ST = t => t.status === 'closed' ? ['تم الإنجاز ✓', 'ok'] : t.status === 'arrived' ? ['قيد التنفيذ', 'run'] : t.techId ? ['تم تعيين فني', 'run'] : ['قيد المراجعة', ''];
-let tnType = null, tnMedia = [], tnTag = 'all', tnPhotos = [], tnAll = false;
+let tnTab = 'maint', tnType = null, tnMedia = [], tnTag = 'all', tnPhotos = [], tnAll = false;
 
 const tnContract = () => S.contracts.find(x => x.id === TENANT.id) || TENANT;
 const tnApproved = c => !!(c.approved || c.signed);
@@ -30,15 +38,54 @@ async function tenantHome() {
   const last = T[0];
   const tItem = t => { const s = TN_ST(t); return `<div class="tn-tk"><div class="sp"><b>${esc(t.title.length > 60 ? t.title.slice(0, 60) + '…' : t.title)}</b><small>${t.mtype ? TN_MT[t.mtype].l + ' • ' : ''}${fmtDT(t.createdAt)}${t.visit ? ' • ' + esc(t.visit) : ''}</small></div><span class="tn-tag ${s[1]}">${s[0]}</span></div>`; };
 
+  const D = 864e5, now = Date.now(), cs = Date.parse(c.start || ''), ce = Date.parse(c.end || '');
+  const left = ce ? Math.ceil((ce - now) / D) : null;
+  const cState = !ce ? '—' : cs && now < cs ? `يبدأ بعد ${Math.ceil((cs - now) / D)} يوماً` : left < 0 ? 'منتهي' : `نشط • متبقي ${left} يوماً`;
+  const pay = c.nextPay ? `${fmtD(c.nextPay)} ${c.nextPayPaid ? '<span class="ok">(مسدد ✔)</span>' : Date.parse(c.nextPay) < now ? '<span class="bad">(متأخرة)</span>' : '(غير مسددة)'}` : '<span class="tn-mut">لم تُحدد بعد</span>';
+  const TB = (k, icon, l) => `<button class="${tnTab === k ? 'on' : ''}" onclick="tnTabGo('${k}')">${icon}${l}</button>`;
   $('#app').innerHTML = `<div class="tn">
   <header class="tn-hdr">
     <div class="tn-brand">${LOGO('tn-logo')}<div><div class="tn-unit">${esc(unitLabel(u).replace(' — ', ' – '))}</div><div class="tn-who">${esc(c.tenant)} • مستأجر</div></div></div>
-    <div class="tn-acts"><button class="tn-ib" onclick="tnNotifs()" aria-label="الإشعارات">${ic('bell')}${unread ? `<span class="tn-dot">${unread}</span>` : ''}</button><button class="tn-ib" onclick="logout()" aria-label="تسجيل الخروج">${ic('logout')}</button></div>
+    <div class="tn-acts"><button class="tn-ib" id="tnSync" onclick="tnSyncNow()" aria-label="مزامنة">${TN_IC.sync}</button><button class="tn-ib" onclick="tnNotifs()" aria-label="الإشعارات">${ic('bell')}${unread ? `<span class="tn-dot">${unread}</span>` : ''}</button><button class="tn-ib" onclick="logout()" aria-label="تسجيل الخروج">${ic('logout')}</button></div>
   </header>
 
+  <div class="tn-sum"><div><small>حالة العقد (#${esc(c.no)})</small><strong class="${left != null && left < 0 ? 'bad' : 'gold'}">${cState}</strong></div><div><small>الدفعة القادمة</small><strong>${pay}</strong></div></div>
+
+  <nav class="tn-tabs">${TB('maint', TN_IC.wrench, 'الصيانة')}${TB('inv', TN_IC.img, 'صور الجرد')}${TB('contract', TN_IC.doc, 'العقد')}</nav>
+
+  <div class="tn-view" id="tv-maint" ${tnTab === 'maint' ? '' : 'hidden'}>
   <section class="tn-card">
-    <div class="tn-row"><div><div class="tn-cno">عقد رقم ${esc(c.no)}</div><div class="tn-mut">من ${fmtD(c.start)} إلى ${fmtD(c.end)}</div></div>
-      <span class="tn-badge ${appr ? 'ok' : ''}">${appr ? '✔ عقد معتمد' : 'بانتظار الاعتماد'}</span></div>
+    <div class="tn-title"><span>رفع طلب صيانة</span></div>
+    <div class="tn-grid">${['warranty', 'emergency', 'paid'].map(mtCard).join('')}</div>
+    <div class="tn-hint" id="tnHint">${TN_MT[tnType].hint}</div>
+    <textarea id="tnDesc" rows="3" class="tn-in" placeholder="اكتب وصف العطل ومكانه…"></textarea>
+    <select id="tnVisit" class="tn-in">${TN_VISIT.map((v, i) => `<option value="${v}" ${tnType === 'emergency' ? (i === 0 ? 'selected' : '') : (i === 1 ? 'selected' : '')}>الزيارة: ${v}</option>`).join('')}</select>
+    <div class="tn-media"><label class="tn-mb">${TN_IC.cam} تصوير بالكاميرا<input type="file" accept="image/*" capture="environment" hidden onchange="tnFile(this)"></label><label class="tn-mb">${TN_IC.img} الاستوديو / فيديو<input type="file" id="tnFile" accept="image/*,video/*" multiple hidden onchange="tnFile(this)"></label></div>
+    <div class="tk-pvs" id="tnPv">${tkPreview(tnMedia, 'tnRm')}</div>
+    <button class="tn-gold" id="tnSend" onclick="tnSubmit()">${TN_IC.bolt} إرسال البلاغ فوراً</button>
+  </section>
+  <section class="tn-card">
+    <div class="tn-title"><span>بلاغاتي والردود</span><small>اضغط للرد أو التقييم</small></div>
+    ${T.length ? (tnAll ? T : T.slice(0, 4)).map(t => tkCard(t, ts, false)).join('') + (T.length > 4 ? `<button class="tn-link" style="width:100%;padding:6px" onclick="tnAll=!tnAll;tenantHome()">${tnAll ? 'إخفاء القديمة' : 'عرض الكل (' + T.length + ')'}</button>` : '') : '<p class="tn-mut">لا توجد بلاغات بعد</p>'}
+  </section>
+  </div>
+
+  <div class="tn-view" id="tv-inv" ${tnTab === 'inv' ? '' : 'hidden'}>
+  <section class="tn-card">
+    <div class="tn-title"><span>صور الشقة المعتمدة لحظة الجرد</span><small class="${recv ? 'ok' : 'gold'}">${recv ? '✔ معتمد' : 'بانتظار الاعتماد'}</small></div>
+    ${tnPhotos.length ? `${tags.length > 1 ? `<div class="tn-chips"><button class="${tnTag === 'all' ? 'on' : ''}" onclick="tnFilter('all')">الكل</button>${tags.map(t => `<button class="${tnTag === t ? 'on' : ''}" onclick="tnFilter('${esc(t)}')">${esc(t)}</button>`).join('')}</div>` : ''}
+    <div class="tn-igrid">${tnPhotos.map((x, i) => (tnTag === 'all' || tnTag === x.tag) ? `<div class="tn-ph" onclick="tnZoom(${i})"><img data-ph="${esc(x.id)}" alt="${esc(x.tag)}" loading="lazy"><span>${esc(x.tag)}</span></div>` : '').join('')}</div>` : '<p class="tn-mut" style="margin-bottom:10px">لم تُعتمد صور الجرد بعد — ستظهر هنا فور اعتمادها من الإدارة.</p>'}
+    ${recv ? `<div class="tn-okline">تم اعتماد صور الجرد واستلام الشقة${c.receivedAt ? ' بتاريخ ' + fmtDT(c.receivedAt) : c.signedAt ? ' بتاريخ ' + fmtDT(c.signedAt) : ''}.</div>` : ''}
+    <div class="tn-dual">${!recv && tnPhotos.length ? `<button class="tn-gold sm" onclick="tnReceive()">✔ اعتماد الصور واستلام الشقة</button>` : ''}<button class="tn-sec" onclick="tnNote()">رفع ملاحظة استلام</button></div>
+    ${notes.length ? `<div class="tn-notes">${notes.map(n => `<div>📝 ${esc(n.text)} <small>${fmtDT(n.at)}${n.photo ? ' · 📎' : ''}</small></div>`).join('')}</div>` : ''}
+  </section>
+  </div>
+
+  <div class="tn-view" id="tv-contract" ${tnTab === 'contract' ? '' : 'hidden'}>
+  <section class="tn-card">
+    <div class="tn-row"><div><div class="tn-cno">عقد الإيجار #${esc(c.no)}</div><div class="tn-mut">من ${fmtD(c.start)} إلى ${fmtD(c.end)}</div></div>
+      <span class="tn-badge ${appr ? 'ok' : ''}">${appr ? '✔ موقّع ومعتمد' : 'بانتظار التوقيع'}</span></div>
+    <div class="tn-terms" style="margin-top:12px">• <b>الوحدة:</b> ${esc(unitLabel(u))}<br>• <b>فترة العقد:</b> من ${fmtD(c.start)} إلى ${fmtD(c.end)}<br>• <b>الضمان:</b> الأعطال التأسيسية والطارئة على المؤجر، وأعطال أول 14 يوماً مجانية.</div>
     <div class="tn-sep">
       <button class="tn-outline" onclick="tnContractView()">📄 عرض ملف العقد</button>
       ${appr ? `<div class="tn-okline">تم توقيع واعتماد العقد إلكترونياً${c.approvedAt ? ' بتاريخ ' + fmtDT(c.approvedAt) : ''}.</div>` : `
@@ -46,30 +93,7 @@ async function tenantHome() {
       <button id="tnSign" class="tn-gold" disabled onclick="tnSignContract()">توقيع واعتماد العقد إلكترونياً</button>`}
     </div>
   </section>
-
-  <section class="tn-card">
-    <div class="tn-title"><span>صور الشقة المعتمدة (محضر الجرد)</span><small class="${recv ? 'ok' : ''}">${recv ? '✔ تم الاستلام' : tnPhotos.length + ' صور'}</small></div>
-    ${tnPhotos.length ? `<div class="tn-chips"><button class="${tnTag === 'all' ? 'on' : ''}" onclick="tnFilter('all')">الكل</button>${tags.map(t => `<button class="${tnTag === t ? 'on' : ''}" onclick="tnFilter('${esc(t)}')">${esc(t)}</button>`).join('')}</div>
-    <div class="tn-gal" id="tnGal">${tnPhotos.map((x, i) => (tnTag === 'all' || tnTag === x.tag) ? `<div class="tn-ph" onclick="tnZoom(${i})"><img data-ph="${esc(x.id)}" alt="${esc(x.tag)}"><span>${esc(x.tag)}</span></div>` : '').join('')}</div>` : '<p class="tn-mut" style="margin-bottom:10px">لم تُعتمد صور الجرد بعد — ستظهر هنا فور اعتمادها من الإدارة.</p>'}
-    ${recv ? `<div class="tn-okline">تم اعتماد صور الجرد واستلام الشقة${c.receivedAt ? ' بتاريخ ' + fmtDT(c.receivedAt) : c.signedAt ? ' بتاريخ ' + fmtDT(c.signedAt) : ''}.</div>` : ''}
-    <div class="tn-dual">${!recv && tnPhotos.length ? `<button class="tn-gold sm" onclick="tnReceive()">✔ اعتماد صور الجرد واستلام الشقة</button>` : ''}<button class="tn-sec" onclick="tnNote()">رفع ملاحظة استلام</button></div>
-    ${notes.length ? `<div class="tn-notes">${notes.map(n => `<div>📝 ${esc(n.text)} <small>${fmtDT(n.at)}${n.photo ? ' · 📎' : ''}</small></div>`).join('')}</div>` : ''}
-  </section>
-
-  <section class="tn-card">
-    <div class="tn-title"><span>رفع بلاغ صيانة</span></div>
-    <div class="tn-grid">${['warranty', 'emergency', 'paid'].map(mtCard).join('')}</div>
-    <div class="tn-hint" id="tnHint">${TN_MT[tnType].hint}</div>
-    <textarea id="tnDesc" rows="3" class="tn-in" placeholder="اكتب وصف المشكلة ومكانها داخل الشقة…"></textarea>
-    <div class="tn-media"><label class="tn-mb">📸 تصوير بالكاميرا<input type="file" accept="image/*" capture="environment" hidden onchange="tnFile(this)"></label><label class="tn-mb">🖼️ الاستوديو / فيديو<input type="file" id="tnFile" accept="image/*,video/*" multiple hidden onchange="tnFile(this)"></label></div>
-    <div class="tk-pvs" id="tnPv">${tkPreview(tnMedia, 'tnRm')}</div>
-    <select id="tnVisit" class="tn-in">${TN_VISIT.map((v, i) => `<option value="${v}" ${tnType === 'emergency' ? (i === 0 ? 'selected' : '') : (i === 1 ? 'selected' : '')}>الوقت المناسب للزيارة: ${v}</option>`).join('')}</select>
-    <button class="tn-gold" id="tnSend" onclick="tnSubmit()">إرسال طلب الصيانة</button>
-  </section>
-
-  ${T.length ? `<section><div class="tn-title" style="padding:0 2px"><span>بلاغاتي والمتابعة</span>${T.length > 3 ? `<button class="tn-link" onclick="tnAll=!tnAll;tenantHome()">${tnAll ? 'إخفاء' : 'عرض الكل (' + T.length + ')'}</button>` : ''}</div>
-    <div class="tn-mut" style="margin:-6px 2px 10px">اضغط على البلاغ للرد أو إرفاق صور ومتابعة الفني</div>
-    ${(tnAll ? T : T.slice(0, 3)).map(t => tkCard(t, ts, false)).join('')}</section>` : ''}
+  </div>
   </div>`;
   for (const im of document.querySelectorAll('.tn img[data-ph]')) { photoGet(im.dataset.ph).then(d => { if (d && im.isConnected) im.src = d; }); }
 }
@@ -80,6 +104,8 @@ window.tnPick = k => {
   $('#tnHint').textContent = TN_MT[k].hint; if (k === 'emergency') $('#tnVisit').selectedIndex = 0;
 };
 window.tnFilter = t => { tnTag = t; tenantHome(); };
+window.tnTabGo = k => { tnTab = k; document.querySelectorAll('.tn-tabs button').forEach(b => b.classList.toggle('on', b.getAttribute('onclick').includes("'" + k + "'"))); document.querySelectorAll('.tn-view').forEach(v => v.hidden = v.id !== 'tv-' + k); window.scrollTo(0, 0); };
+window.tnSyncNow = async () => { const b = $('#tnSync'); if (b) b.classList.add('spin'); const ok = await sync(true); if (b) b.classList.remove('spin'); if (ok) { toast('تمت المزامنة ⚡'); tenantHome(); } };
 
 /* --- عرض الصور بملء الشاشة مع التكبير (قرص بإصبعين أو نقرتين) والتنقل --- */
 window.tnZoom = async i => {
@@ -187,16 +213,16 @@ window.tnFile = async inp => {
 window.tnRm = i => { tnMedia.splice(i, 1); $('#tnPv').innerHTML = tkPreview(tnMedia, 'tnRm'); };
 window.tnSubmit = async () => {
   const c = tnContract(), desc = $('#tnDesc').value.trim(), visit = $('#tnVisit').value;
-  if (!desc) return toast('يرجى كتابة وصف المشكلة أولاً');
+  if (!desc) return toast('يرجى كتابة وصف العطل أولاً');
   if (tnType === 'warranty' && !tnWarrantyOk(c)) return toast('انتهت فترة ضمان الاستلام — اختر نوعاً آخر');
-  const b = $('#tnSend'); b.disabled = true; b.textContent = 'جاري الإرسال…';
-  try {
-    const media = await tkUploadAll(tnMedia);
-    S.tickets.push({ id: uid(), unitId: c.unitId, contractId: c.id, title: desc, mtype: tnType, priority: tnType === 'emergency' ? 'urgent' : 'normal', visit, media, techId: null, status: 'open', createdAt: Date.now(), from: 'tenant' });
-    await save(); if (CLOUD) await sync(true);
-    tnMedia = []; tnAll = false;
-    toast(tnType === 'emergency' ? 'تم إرسال البلاغ الطارئ — سيتواصل معك الفريق فوراً 🚨' : 'تم إرسال طلب الصيانة ✅', 4000); tenantHome();
-  } finally { if (b.isConnected) { b.disabled = false; b.textContent = 'إرسال طلب الصيانة'; } }
+  // إرسال فوري: يُحفظ البلاغ ويظهر مباشرة، وتُرفع الصور والبلاغ في الخلفية
+  const media = [];
+  for (const m of tnMedia) media.push({ id: await storePhoto({ data: m.data }), type: m.type });
+  S.tickets.push({ id: uid(), unitId: c.unitId, contractId: c.id, title: desc, mtype: tnType, priority: tnType === 'emergency' ? 'urgent' : 'normal', visit, media, techId: null, status: 'open', createdAt: Date.now(), from: 'tenant' });
+  tnMedia = []; tnAll = false; await kvSet('state', S);
+  toast(tnType === 'emergency' ? 'تم رفع البلاغ الطارئ فوراً 🚨 — سيتواصل معك الفريق' : 'تم رفع البلاغ فوراً ⚡', 3500);
+  tenantHome();
+  save(); if (CLOUD) sync(true).then(ok => { if (ok && tnTab === 'maint' && TENANT) tenantHome(); });
 };
 /* --- إشعارات المستأجر: تحديثات حالة البلاغات --- */
 window.tnNotifs = async () => {
