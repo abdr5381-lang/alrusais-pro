@@ -31,7 +31,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.14 — الشعار الموحد';
+const APP_VERSION = '3.15 — استيراد العمائر';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -555,7 +555,7 @@ window.approve = async (id, ok) => {
 async function fieldStart() {
   $('#app').innerHTML = hdr('بدء مطابقة ميدانية') + `<div class="wrap"><p class="muted">جاري تحديد موقعك عبر GPS…</p></div>`;
   const fix = await getFix();
-  const L = S.buildings.map(b => ({ b, d: fix ? dist(fix, b) : null })).sort((x, y) => (x.d ?? 1e12) - (y.d ?? 1e12));
+  const L = S.buildings.map(b => ({ b, d: fix && b.lat != null ? dist(fix, b) : null })).sort((x, y) => (x.d ?? 1e12) - (y.d ?? 1e12));
   $('#app').innerHTML = hdr('العمائر القريبة') + `<div class="wrap">
    ${fix ? `<p class="muted">موقعك: ${fix.lat.toFixed(5)}, ${fix.lng.toFixed(5)} (±${Math.round(fix.acc)}م)</p>` : `<div class="card bad">تعذر تحديد الموقع — فعّل GPS وصلاحية الموقع<button class="btn sec" onclick="Android&&Android.openSettings()">فتح الصلاحيات</button></div>`}
    ${L.map(({ b, d }) => `<div class="card"><div class="row"><div class="sp"><b>${esc(b.name)}</b><div class="muted">${esc(b.district)} · ${S.units.filter(u => u.bId === b.id).length} وحدة</div></div>
@@ -565,7 +565,9 @@ async function fieldStart() {
 }
 window.fieldStart = fieldStart;
 window.enterBuilding = async id => {
-  const b = bld(id), fix = await getFix();
+  const b = bld(id);
+  if (b.lat == null) return ME.role === 'admin' ? (toast('حدّد موقع العمارة أولاً'), pickBuilding(id)) : toast('موقع العمارة غير محدد — تواصل مع الإدارة');
+  const fix = await getFix();
   if (!fix) return toast('لا يمكن التحقق من موقعك — فعّل GPS');
   const d = dist(fix, b);
   if (d > b.radius) return modal(`<h2 class="bad">⛔ مرفوض الدخول</h2><p>أنت خارج النطاق الجغرافي لـ ${esc(b.name)}.<br>المسافة: ${Math.round(d)} م — المسموح: ${b.radius} م.</p>${ME.role === 'admin' ? `<p class="muted">إن كان موقع العمارة المسجل غير دقيق، صححه من الإعدادات ← العمائر ← "موقعي الحالي".</p>` : ''}`);
@@ -763,7 +765,7 @@ function techHome() {
 }
 window.arrived = async id => {
   const fix = await getFix(); if (!fix) return toast('فعّل GPS لتسجيل الوصول');
-  const t = S.tickets.find(x => x.id === id), b = bld(unit(t.unitId).bId), d = dist(fix, b);
+  const t = S.tickets.find(x => x.id === id), b = bld(unit(t.unitId).bId), d = b.lat != null ? dist(fix, b) : 0;
   if (d > b.radius) return toast(`أنت خارج موقع العمارة (${Math.round(d)} م)`);
   t.status = 'arrived'; t.arrivedAt = Date.now(); t.arrivedGps = fix; await save(); techHome();
 };
@@ -809,7 +811,7 @@ function settings(tab = 'b') {
   if (tab === 's' && !ME.keyMaster) tab = 'b';
   const T = (k, l) => `<button class="btn sm ${tab === k ? '' : 'sec'}" onclick="setTab('${k}')">${l}</button>`;
   let body = '';
-  if (tab === 'b') body = `<button class="btn red" style="margin:0 0 12px" onclick="wipeAll()">مسح كل العمائر والبيانات والبدء من جديد</button>` + S.buildings.map(b => `<div class="card"><b>${esc(b.name)}</b><div class="muted">${esc(b.district)} · ${b.lat.toFixed(5)}, ${b.lng.toFixed(5)} · نطاق ${b.radius}م</div>
+  if (tab === 'b') body = `<label class="btn" style="margin:0 0 10px">⬆ استيراد العمائر والوحدات والعقود (Excel)<input type="file" accept=".xlsx" hidden onchange="bulkImport(this)"></label><button class="btn red" style="margin:0 0 12px" onclick="wipeAll()">مسح كل العمائر والبيانات والبدء من جديد</button>` + S.buildings.map(b => `<div class="card"><b>${esc(b.name)}</b><div class="muted">${esc(b.district || '')}${b.collector ? ' · المحصل: ' + esc(b.collector) : ''} · ${S.units.filter(u => u.bId === b.id).length} وحدة · ${b.lat != null ? `${(+b.lat).toFixed(5)}, ${(+b.lng).toFixed(5)} · نطاق ${b.radius}م` : '<span style="color:#e0a040">⚠ الموقع غير محدد</span>'}</div>
      <div class="row" style="margin-top:6px"><button class="btn sm" onclick="pickBuilding('${b.id}')">${ic('pin')} تحديد على الخريطة</button><a class="btn sm sec" style="text-decoration:none" href="${gmapsUrl(b.lat, b.lng)}" target="_blank">جوجل</a><button class="btn sm sec" onclick="editB('${b.id}')">تعديل</button><button class="btn sm sec" onclick="addUnits('${b.id}')">+ وحدات</button><button class="btn sm red" onclick="delB('${b.id}')">حذف</button></div></div>`).join('') +
     `<button class="btn" onclick="editB()">+ إضافة عمارة</button>`;
   if (tab === 'u') body = `<div class="units">${S.units.map(u => `<button class="u st-${u.status}" onclick="editU('${u.id}')">${esc(u.no)}<small>${esc(bld(u.bId).name.slice(0, 12))}</small></button>`).join('')}</div>`;

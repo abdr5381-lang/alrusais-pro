@@ -21,6 +21,10 @@ function cMoney(c) {
   return { rent, vat, total: Math.round((rent + vat) * 100) / 100 };
 }
 function payPlan(c) {
+  // عقد مُستورد بجدول أقساطه الفعلي (تواريخ ومبالغ ومسدد جزئي من الكشف)
+  if (Array.isArray(c.ledger) && c.ledger.length) { const map = Array.isArray(c.paidMap) ? c.paidMap : [];
+    return c.ledger.map((x, k) => { const paid = map[k] != null ? !!map[k] : x.paid >= x.amount * 0.98, part = !paid && x.paid > 0 ? +x.paid : 0;
+      return { k, date: x.date || c.start, amount: Math.round((x.amount - part) * 100) / 100, full: x.amount, part, paid }; }); }
   const n = +c.cycle || 0, m = cMoney(c); if (!n || !c.start || !m.total) return [];
   const paid = +c.paidInst || 0, map = Array.isArray(c.paidMap) ? c.paidMap : null;
   return Array.from({ length: n }, (_, k) => ({ k, date: addMonths(c.start, Math.round(k * 12 / n)), amount: Math.round(m.total / n * 100) / 100, paid: map ? !!map[k] : k < paid }));
@@ -316,6 +320,91 @@ window.ctImport = async inp => {
   await save(); if (CLOUD) sync(true);
   ctTab = 'radar'; contractsCenter('radar');
   modal(`<h2>⚡ تم استيراد ${ok.length} عقد</h2><p>${nb ? `أُضيفت ${nb} عمارة جديدة (حدّد مواقعها من الإعدادات). ` : ''}${nu ? `أُضيفت ${nu} وحدة جديدة.` : ''}</p>${bad.length ? `<p class="bad">تم تجاهل ${bad.length} سطر:<br>${bad.slice(0, 8).map(esc).join('<br>')}</p>` : ''}<p class="muted">العقود المستوردة مُرحّلة وفعّالة، والمستأجر يدخل البوابة برقم العقد المولّد وجواله.</p>`);
+};
+
+/* ---------- استيراد شامل: العمائر + الوحدات + العقود + الأقساط من ملف Excel الموحد ---------- */
+async function readXlsxSheets(file) {
+  const buf = await file.arrayBuffer(), P = new DOMParser(), X = t => P.parseFromString(t, 'text/xml');
+  const ss = await unzipEntry(buf, 'xl/sharedStrings.xml'), strs = ss ? [...X(ss).getElementsByTagName('si')].map(si => [...si.getElementsByTagName('t')].map(t => t.textContent).join('')) : [];
+  const wbx = X(await unzipEntry(buf, 'xl/workbook.xml')), rel = X(await unzipEntry(buf, 'xl/_rels/workbook.xml.rels') || '<r/>');
+  const tgt = {}; [...rel.getElementsByTagName('Relationship')].forEach(r => tgt[r.getAttribute('Id')] = r.getAttribute('Target'));
+  const out = {};
+  for (const sh of wbx.getElementsByTagName('sheet')) {
+    const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+    let path = (tgt[rid] || '').replace(/^\/?(xl\/)?/, 'xl/'); const xml = await unzipEntry(buf, path); if (!xml) continue;
+    const rows = [];
+    for (const r of X(xml).getElementsByTagName('row')) {
+      const row = [];
+      for (const c of r.getElementsByTagName('c')) {
+        const ref = c.getAttribute('r') || '', col = ref.replace(/\d+/g, '').split('').reduce((t, ch) => t * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+        const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0], is = c.getElementsByTagName('t')[0];
+        row[col] = t === 's' ? strs[+(v && v.textContent)] : t === 'inlineStr' ? (is ? is.textContent : '') : v ? v.textContent : '';
+      }
+      rows.push(Array.from(row, x => x == null ? '' : String(x).trim()));
+    }
+    out[sh.getAttribute('name').trim()] = rows;
+  }
+  return out;
+}
+let BULK = null;
+window.bulkImport = async inp => {
+  const f = inp.files && inp.files[0]; inp.value = ''; if (!f) return;
+  let W; try { W = await readXlsxSheets(f); } catch (e) { return toast('تعذّرت قراءة الملف — يجب أن يكون Excel (xlsx)', 5000); }
+  const U = W['الوحدات والعقود'], I = W['الأقساط'] || [];
+  if (!U) return toast('الملف لا يحتوي ورقة «الوحدات والعقود» — استخدم الملف الموحد', 5000);
+  const hi = U.findIndex(r => r[0] === 'العمارة' && r[1] === 'الوحدة'); if (hi < 0) return toast('لم أجد صف العناوين (العمارة • الوحدة …)', 5000);
+  const H = U[hi], col = n => H.findIndex(h => h.startsWith(n)), C = { b: col('العمارة'), u: col('الوحدة'), t: col('النوع'), st: col('الحالة'), tn: col('المستأجر'), no: col('رقم العقد'), ph: col('الجوال'), s: col('بداية'), e: col('نهاية'), v: col('قيمة العقد'), note: col('ملاحظة'), g: col('المحصل') };
+  const ihi = I.findIndex(r => r[0] === 'العمارة'), inst = {};
+  I.slice(ihi + 1).forEach(r => { if (!r[0]) return; const k = r[0] + '|' + r[1] + '|' + r[2]; (inst[k] = inst[k] || []).push({ date: impDate(r[3]), amount: +r[4] || 0, paid: +r[5] || 0 }); });
+  const rows = U.slice(hi + 1).filter(r => r[C.b] && r[C.u]).map(r => ({ b: r[C.b], u: r[C.u], t: r[C.t], st: r[C.st], tn: r[C.tn], no: String(r[C.no] || '').replace(/\D/g, ''), ph: String(r[C.ph] || '').replace(/\D/g, ''), s: impDate(r[C.s]), e: impDate(r[C.e]), v: +r[C.v] || 0, note: r[C.note] || '', g: r[C.g] || '' }));
+  const nb = new Set(rows.map(r => r.b).filter(n => !S.buildings.some(b => b.name.trim() === n))), bs = new Set(rows.map(r => r.b));
+  let nu = 0, upd = 0, nc = 0, dup = 0;
+  rows.forEach(r => {
+    const b = S.buildings.find(b => b.name.trim() === r.b), ex = b && S.units.find(u => u.bId === b.id && String(u.no).trim() === r.u);
+    ex ? upd++ : nu++;
+    if (r.st === 'مؤجرة' && (r.tn || r.no)) ((r.no && S.contracts.some(c => c.ejarNo === r.no || c.no === r.no)) || (!r.no && ex && S.contracts.some(c => c.unitId === ex.id && cActive(c)))) ? dup++ : nc++;
+  });
+  BULK = { rows, inst };
+  modal(`<h2>📥 مراجعة الاستيراد قبل الحفظ</h2><div class="card"><b>${esc(f.name)}</b><div class="muted">${rows.length} صف</div></div>
+    <div class="ct-kpi" style="grid-template-columns:repeat(2,1fr)"><div><b>${bs.size}</b><small>عمارة (${nb.size} جديدة)</small></div><div><b>${nu}</b><small>وحدة جديدة${upd ? ` • ${upd} تُحدَّث` : ''}</small></div>
+    <div><b>${nc}</b><small>عقد يُرحَّل</small></div><div><b>${dup}</b><small>عقد موجود مسبقاً (يُتجاهل)</small></div></div>
+    <p class="muted">العقود تُرحَّل كعقود قائمة معتمدة، مع جدول الأقساط والمسدد منها. الوحدات الخالية تُسجَّل «شاغرة تحتاج مطابقة». مواقع العمائر تحددها لاحقاً من الخريطة.</p>
+    <button class="btn" onclick="bulkApply()">✔ اعتماد الاستيراد</button>`);
+};
+// بلا جدول أقساط: الدفعات التي حلّ موعدها تُعتبر مسددة، إلا ما تذكره ملاحظة المستحق (مثل «7125 متأخر»)
+function notePaid(start, cyc, rent, note) {
+  const today = todayStr(), due = Array.from({ length: cyc }, (_, k) => start ? addMonths(start, Math.round(k * 12 / cyc)) <= today : false), past = due.filter(Boolean).length;
+  const m = String(note || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).match(/(\d[\d,]*(?:\.\d+)?)/), late = /متأخر|متاخر|مشكي|عليه/.test(note || '');
+  let amt = m ? +m[1].replace(/,/g, '') : 0; if (/^\d{1,3}\.\d{3}$/.test(m ? m[1] : '')) amt = +m[1].replace('.', '');
+  const unpaid = late && amt > 0 && rent > 0 ? Math.min(past, Math.ceil(amt / (rent / cyc) - 0.05)) : 0;
+  return due.map((d, k) => d && k < past - unpaid);
+}
+const cycOf = n => n >= 10 ? 12 : n >= 3 ? 4 : n === 1 ? 1 : 2;
+window.bulkApply = async () => {
+  if (!BULK) return; const { rows, inst } = BULK; BULK = null; document.querySelectorAll('.modal').forEach(m => m.remove());
+  let nb = 0, nu = 0, nc = 0;
+  rows.forEach(r => {
+    let b = S.buildings.find(b => b.name.trim() === r.b);
+    if (!b) { b = { id: uid(), name: r.b, district: '', lat: null, lng: null, radius: 100, collector: r.g || '' }; S.buildings.push(b); nb++; }
+    else if (r.g && !b.collector) b.collector = r.g;
+    const rented = r.st === 'مؤجرة' && (r.tn || r.no), type = r.t || 'شقة';
+    let u = S.units.find(u => u.bId === b.id && String(u.no).trim() === r.u);
+    if (!u) { u = { id: uid(), bId: b.id, no: r.u, type, rent: r.v || 0, status: rented ? 'rented' : 'vacant_check' }; S.units.push(u); nu++; }
+    else { u.status = rented ? 'rented' : (u.status === 'rented' ? 'vacant_check' : u.status); if (r.v) u.rent = r.v; }
+    if (!rented || (r.no && S.contracts.some(c => c.ejarNo === r.no || c.no === r.no)) || (!r.no && S.contracts.some(c => c.unitId === u.id && cActive(c)))) return;
+    const L = (inst[r.b + '|' + r.u + '|' + r.no] || []).filter(x => x.amount > 0).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    const end = r.e || '', start = r.s || (end ? new Date(new Date(end).getTime() - 364 * 864e5).toISOString().slice(0, 10) : '');
+    const kind = /محل|معرض/.test(type) ? 'shop' : /غرف/.test(type) ? 'room' : 'apartment', cyc = L.length ? cycOf(L.length) : 2, rent = r.v || L.reduce((t, x) => t + x.amount, 0);
+    S.contracts.push({ id: uid(), no: r.no || ctNewNo(), ejarNo: r.no || '', kind, unitId: u.id, tenant: r.tn || '—', phone: r.ph ? '0' + r.ph.slice(-9) : '', rent, vat: 0, total: rent, deposit: 0, cycle: cyc,
+      start, end, extra: {}, terms: CTERMS[kind], legacy: true, approved: true, signed: true, received: true, imported: true, note: r.note,
+      ledger: L.length ? L : undefined, paidMap: L.length ? L.map(x => x.paid >= x.amount * 0.98) : notePaid(start, cyc, rent, r.note),
+      paidUnknown: !L.length && !/\d/.test(r.note || '') || undefined,
+      issuedAt: Date.now(), issuedBy: ME.id });
+    nc++;
+  });
+  await save(); if (CLOUD) sync(true);
+  openSettings('b');
+  modal(`<h2>⚡ تم الاستيراد</h2><p>${nb} عمارة جديدة • ${nu} وحدة جديدة • ${nc} عقد مُرحّل</p><p class="muted">حدّد موقع كل عمارة من «تعديل» ← الخريطة حتى تعمل البصمة والرادار.</p>`);
 };
 
 /* ---------- وثيقة العقد (للإدارة والمستأجر) ---------- */
