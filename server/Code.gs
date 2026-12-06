@@ -9,7 +9,7 @@ var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var MAX_ACC = 35;    // متر — أضعف دقة GPS مقبولة عند الحضور
 var TOKEN_DAYS = 30;
-var SERVER_VERSION = '3.9';
+var SERVER_VERSION = '3.17';
 // التحديث التلقائي: ملف المحمّل في Apps Script يجلب هذا الكود من GitHub
 var GH_REPO = 'abdr5381-lang/alrusais-pro';
 var APP_NAME = 'شركة منصور الرصيص';
@@ -82,7 +82,8 @@ function writeRecords_(list) {
   all.rows.forEach(function (r) { idx[r.type + '|' + r.id] = r; });
   list.forEach(function (x) {
     var key = x.type + '|' + x.id, ex = idx[key];
-    var json = x.deleted ? '' : JSON.stringify(x.data);
+    // حذف ناعم: لا يُمسح محتوى السجل أبداً — يبقى في «أرشيف المحذوفات» قابلاً للاسترجاع
+    var json = x.deleted ? (ex && !ex.deleted && ex.json ? ex.json : (ex && ex.json) || (x.data ? JSON.stringify(x.data) : '')) : JSON.stringify(x.data);
     var row = [x.type, x.id, now, !!x.deleted, json];
     x._new = !ex || ex.deleted; if (ex && !ex.deleted) x._old = ex.json;
     if (ex) { all.sh.getRange(ex.row, 1, 1, 5).setValues([row]); ex.json = json; ex.deleted = !!x.deleted; ex.updatedAt = now; }
@@ -214,10 +215,19 @@ ACTIONS.login = function (req) {
   var users = allOf_('users'), me = null;
   for (var i = 0; i < users.length; i++) if (String(users[i].user).toLowerCase() === un) me = users[i];
   var c = me && creds_().map[me.id];
-  if (!me || !c || !c.pinHash || hash_(c.salt, pin) !== c.pinHash) { failed_(un); audit_(me ? me.id : '', me ? me.name : un, 'دخول فاشل', 'login', un, 'رمز أو اسم دخول غير صحيح'); return { ok: false, error: 'بيانات الدخول غير صحيحة' }; }
+  if (!me || !c || !c.pinHash || hash_(c.salt, pin) !== c.pinHash) { failed_(un); audit_(me ? me.id : '', me ? me.name : un, 'دخول فاشل', 'login', un, 'رمز أو اسم دخول غير صحيح', '', String(req.deviceId || '').slice(-6) + ' • ' + String(req.device || '').slice(0, 40)); return { ok: false, error: 'بيانات الدخول غير صحيحة' }; }
   if (Math.random() < 0.05) cleanTokens_();
-  audit_(me.id, me.name, 'تسجيل دخول', 'login', me.id, String(req.device || '').slice(0, 60));
-  return { ok: true, token: newToken_({ kind: 'staff', uid: me.id }), me: me, mustChange: !!me.mustChange };
+  var dev = String(req.deviceId || '').replace(/[^\w\-:.]/g, '').slice(0, 64), devInfo = String(req.device || '').slice(0, 80), devState = 'معتمد';
+  if (!dev) devState = 'إصدار قديم بلا معرّف';
+  else if (me.keyMaster) devState = me.deviceId && me.deviceId !== dev ? 'جهاز آخر للمهندس' : 'معتمد';
+  else if (!me.deviceId) { me.deviceId = dev; me.deviceInfo = devInfo; me.deviceAt = Date.now(); writeRecords_([{ type: 'users', id: me.id, data: me }]); devState = 'رُبط أول مرة'; }
+  else if (me.deviceId !== dev) {
+    me.pendingDevice = { id: dev, info: devInfo, at: Date.now() }; writeRecords_([{ type: 'users', id: me.id, data: me }]);
+    audit_(me.id, me.name, 'دخول من جهاز جديد — مرفوض', 'login', me.id, devInfo, '', dev);
+    return { ok: false, pendingDevice: true, error: 'هذا جهاز جديد غير مربوط بحسابك — أُرسل طلب موافقة للمهندس عبدالرؤوف، ويمكنك الدخول بعد اعتماده' };
+  }
+  audit_(me.id, me.name, 'تسجيل دخول', 'login', me.id, devInfo, '', (dev ? dev.slice(-6) : '—') + ' • ' + devState);
+  return { ok: true, token: newToken_({ kind: 'staff', uid: me.id, dev: dev.slice(-6), devState: devState }), me: me, mustChange: !!me.mustChange };
 };
 ACTIONS.login.open = true;
 
@@ -473,7 +483,7 @@ ACTIONS.pull = function (req, s) {
   changed.forEach(function (r) {
     var d = r.deleted ? null : recData_(r);
     if (r.deleted) { if (r.type !== 'attendance') out.push({ type: r.type, id: r.id, deleted: true }); return; }
-    if (allow(r, d)) out.push({ type: r.type, id: r.id, data: d });
+    if (allow(r, d)) out.push({ type: r.type, id: r.id, data: r.type === 'hrProfiles' ? decFields_(d) : d });
   });
   return { ok: true, now: now, records: out };
 };
@@ -506,6 +516,7 @@ ACTIONS.push = function (req, s) {
         ok = !!(s.me.keyMaster || s.me.attManager);
       } else if (x.type === 'hrProfiles' || x.type === 'payAdjust') {
         ok = !!(s.me.keyMaster || s.me.payroll);
+        if (ok && x.type === 'hrProfiles' && x.data) x.data = encFields_(x.data);
       } else if (x.type === 'config' && x.id === 'hr') {
         ok = !!(s.me.keyMaster || s.me.payroll);
       } else if (x.type === 'attReports') {
@@ -522,6 +533,9 @@ ACTIONS.push = function (req, s) {
         if (s.me.keyMaster) {
           ok = true;
           if (x.data) { delete x.data.pin; delete x.data.vaultPin; }
+          // ربط الجهاز لا يتغير إلا عبر الموافقة أو فك الربط — لا تمسحه نسخة قديمة من جوال
+          var cu = x.data && findRecord_('users', x.id);
+          if (cu) ['deviceId', 'deviceInfo', 'deviceAt', 'pendingDevice'].forEach(function (k) { if (cu[k] !== undefined) x.data[k] = cu[k]; else delete x.data[k]; });
         }
       } else if (s.me.role === 'marketing') {
         ok = false;
@@ -877,7 +891,7 @@ ACTIONS.verifyVault = function (req, s) {
   var c = creds_().map[s.me.id];
   if (!c || !c.vaultHash) return { ok: false, error: 'لم يُحدَّد رمز خزنة لحسابك — تواصل مع المهندس عبدالرؤوف' };
   if (tooMany_('v_' + s.me.id)) return { ok: false, error: 'محاولات كثيرة — حاول بعد 15 دقيقة' };
-  if (hash_(c.salt, 'vault:' + String(req.vaultPin || '')) !== c.vaultHash) { failed_('v_' + s.me.id); audit_(s.me.id, s.me.name, 'محاولة خزنة فاشلة', 'vault', s.me.id, ''); return { ok: false, error: 'رمز الخزنة غير صحيح' }; }
+  if (hash_(c.salt, 'vault:' + String(req.vaultPin || '')) !== c.vaultHash) { failed_('v_' + s.me.id); audit_(s.me.id, s.me.name, 'محاولة خزنة فاشلة', 'vault', s.me.id, '', '', devOf_(s)); return { ok: false, error: 'رمز الخزنة غير صحيح' }; }
   return { ok: true };
 };
 
@@ -896,7 +910,7 @@ ACTIONS.resetDevice = function (req, s) {
   return locked_(function () {
     var u = findRecord_('users', String(req.userId || ''));
     if (!u) return { ok: false, error: 'مستخدم غير موجود' };
-    u.deviceId = null; writeRecords_([{ type: 'users', id: u.id, data: u }]);
+    u.deviceId = null; u.pendingDevice = null; writeRecords_([{ type: 'users', id: u.id, data: u }]);
     audit_(s.me.id, s.me.name, 'فك ربط الجهاز', 'users', u.id, u.name);
     var pk = passkeys_(); pk.list.filter(function (k) { return k.userId === u.id; }).map(function (k) { return k.row; }).sort(function (a, b) { return b - a; }).forEach(function (r) { pk.sh.deleteRow(r); });
     return { ok: true, user: u };
@@ -951,6 +965,7 @@ function attendanceTick() {
   if (!lock.tryLock(20000)) return;
   try {
     try { hrTickRun_(); } catch (e) { Logger.log('hr: ' + e); }
+    try { weeklyBackupRun_(); } catch (e) { Logger.log('bk: ' + e); }
     attendanceTickRun_();
   } finally { lock.releaseLock(); }
 }
@@ -1268,15 +1283,27 @@ ACTIONS.serverUpdate = function (req, s) {
 
 
 /* ===== سجل الرقابة والأمان (Audit Log): من أضاف/عدّل/حذف ماذا ومتى — للمهندس فقط، ولا يُعدَّل ولا يُحذف من التطبيق ===== */
-var AUDIT_HDR = ['at', 'uid', 'name', 'action', 'type', 'id', 'summary', 'changes'];
+var AUDIT_HDR = ['at', 'uid', 'name', 'action', 'type', 'id', 'summary', 'changes', 'device', 'hash'];
 var AUDIT_SKIP = { updatedAt: 1, photo: 1, photos: 1, media: 1, messages: 1, selfie: 1, sig: 1, descriptor: 1, face: 1, pin: 1, vaultPin: 1 };
-function auditSh_() { return sheetOrMake_('audit', AUDIT_HDR); }
+function auditSh_() {
+  var sh = sheetOrMake_('audit', AUDIT_HDR), p = props_();
+  if (!p.getProperty('AUDIT_HDR2')) { try { sh.getRange(1, 1, 1, AUDIT_HDR.length).setValues([AUDIT_HDR]); sh.getRange(1, 1, Math.max(sh.getMaxRows ? sh.getMaxRows() : 1000, 1000), AUDIT_HDR.length).setNumberFormat('@'); } catch (e) {} p.setProperty('AUDIT_HDR2', '1'); }
+  return sh;
+}
+function devOf_(s) { return s && s.dev ? s.dev + ' • ' + (s.devState || '') : '—'; }
+function sha_(t) { return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t, Utilities.Charset.UTF_8)).slice(0, 24); }
+// سلسلة تجزئة: كل سطر يحمل بصمة السطر السابق — أي تعديل أو حذف يدوي في الجدول يُكشف فوراً
 function auditRows_(rows) {
   if (!rows.length) return;
-  try { var sh = auditSh_(); sh.getRange(sh.getLastRow() + 1, 1, rows.length, AUDIT_HDR.length).setValues(rows); } catch (e) {}
+  try {
+    var sh = auditSh_(), p = props_(), prev = p.getProperty('AUDIT_TAIL') || '';
+    rows.forEach(function (r) { while (r.length < 9) r.push(''); r[8] = String(r[8] || ''); prev = sha_(prev + '|' + r.slice(0, 9).join('|')); r[9] = prev; });
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, AUDIT_HDR.length).setValues(rows);
+    p.setProperty('AUDIT_TAIL', prev);
+  } catch (e) {}
 }
-function audit_(uid, name, action, type, id, summary, changes) {
-  auditRows_([[Date.now(), String(uid || ''), String(name || ''), action, type, String(id || ''), String(summary || '').slice(0, 300), String(changes || '').slice(0, 500)]]);
+function audit_(uid, name, action, type, id, summary, changes, device) {
+  auditRows_([[Date.now(), String(uid || ''), String(name || ''), action, type, String(id || ''), String(summary || '').slice(0, 300), String(changes || '').slice(0, 500), String(device || '')]]);
 }
 function auditSummary_(t, d, id, find) {
   d = d || {}; find = find || findRecord_;
@@ -1290,6 +1317,12 @@ function auditSummary_(t, d, id, find) {
 }
 function auditChanges_(oldJson, d, onlyNew) {
   var o = {}; try { o = oldJson ? JSON.parse(oldJson) : {}; } catch (e) {}
+  if (ENC_FIELDS.some(function (f) { return /^enc1:/.test(String(o[f] || '')) || /^enc1:/.test(String((d || {})[f] || '')); })) {
+    var od = decFields_(o), nd = decFields_(d), ch = [];
+    ENC_FIELDS.forEach(function (f) { if (JSON.stringify(od[f] == null ? null : od[f]) !== JSON.stringify(nd[f] == null ? null : nd[f])) ch.push(f + ': (تغيّر — قيمة محمية)'); });
+    o = JSON.parse(JSON.stringify(o)); d = JSON.parse(JSON.stringify(d || {})); ENC_FIELDS.forEach(function (f) { delete o[f]; delete d[f]; });
+    var rest = auditChanges_(JSON.stringify(o), d, onlyNew); return ch.concat(rest ? [rest] : []).join(' | ');
+  }
   d = d || {}; var keys = {}, out = [];
   (onlyNew ? [] : Object.keys(o)).concat(Object.keys(d)).forEach(function (k) { keys[k] = 1; });
   Object.keys(keys).forEach(function (k) {
@@ -1310,11 +1343,11 @@ function auditPush_(s, accepted, rejected) {
     if (x.type === 'users' && x.data && x.data.id === uid && x._old && !auditChanges_(x._old, x.data)) return;
     var act = x.deleted ? 'حذف' : x._new ? 'إضافة' : 'تعديل', ch = x.deleted || x._new ? '' : auditChanges_(x._old, x.data);
     if (act === 'تعديل' && !ch) return; // لا تغيير فعلي
-    rows.push([now, uid, name, act, x.type, x.id, auditSummary_(x.type, x.deleted ? recData_({ json: x._old || '' }) : x.data, x.id, find).slice(0, 300), ch.slice(0, 500)]);
+    rows.push([now, uid, name, act, x.type, x.id, auditSummary_(x.type, x.deleted ? recData_({ json: x._old || '' }) : x.data, x.id, find).slice(0, 300), ch.slice(0, 500), devOf_(s)]);
   });
   rejected.forEach(function (x) {
     if (!x.deleted && x.data) { find('x', 'x'); var cr = idx[x.type + '|' + x.id]; if (cr && !auditChanges_(cr.json, x.data, true)) return; } // نسخة مطابقة لما في الخادم — ليست محاولة تعديل فعلية
-    rows.push([now, uid, name, 'مرفوض', x.type, x.id, auditSummary_(x.type, x.data, x.id, find).slice(0, 300), String(x.reason || 'غير مسموح').slice(0, 200)]); });
+    rows.push([now, uid, name, 'مرفوض', x.type, x.id, auditSummary_(x.type, x.data, x.id, find).slice(0, 300), String(x.reason || 'غير مسموح').slice(0, 200), devOf_(s)]); });
   auditRows_(rows);
 }
 ACTIONS.auditList = function (req, s) {
@@ -1322,6 +1355,128 @@ ACTIONS.auditList = function (req, s) {
   var sh = auditSh_(), last = sh.getLastRow(), n = Math.min(Math.max(+req.limit || 600, 50), 2000);
   if (last < 2) return { ok: true, rows: [] };
   var start = Math.max(2, last - n + 1), v = sh.getRange(start, 1, last - start + 1, AUDIT_HDR.length).getValues(), rows = [];
-  for (var i = v.length - 1; i >= 0; i--) rows.push({ at: +v[i][0], uid: v[i][1], name: v[i][2], action: v[i][3], type: v[i][4], id: v[i][5], summary: v[i][6], changes: v[i][7] });
-  return { ok: true, rows: rows, total: last - 1 };
+  for (var i = v.length - 1; i >= 0; i--) rows.push({ at: +v[i][0], uid: v[i][1], name: v[i][2], action: v[i][3], type: v[i][4], id: v[i][5], summary: v[i][6], changes: v[i][7], device: v[i][8] || '' });
+  return { ok: true, rows: rows, total: last - 1, chain: auditVerify_() };
 };
+
+
+/* ===================== منظومة الأمان المؤسسية ===================== */
+function isGM_(u) { return !!(u && (u.keyMaster || u.jobRole === 'gm' || String(u.title || '').indexOf('المدير العام') >= 0)); }
+function canExport_(u) { return !!(u && (isGM_(u) || u.jobRole === 'director' || String(u.title || '').indexOf('مدير إدارة الأملاك') >= 0)); }
+// التحقق من سلامة سلسلة سجل الرقابة
+function auditVerify_() {
+  try {
+    var v = auditSh_().getDataRange().getValues(), prev = '', started = false, n = 0;
+    for (var i = 1; i < v.length; i++) {
+      var h = String(v[i][9] || ''); if (!h) { if (started) return { ok: false, row: i + 1, n: n }; continue; }
+      var r = v[i].slice(0, 9).map(function (x) { return String(x); }); r[0] = String(+v[i][0]);
+      var calc = sha_(prev + '|' + r.join('|'));
+      if (!started) { started = true; prev = h; n++; continue; } // أول سطر في السلسلة مرجع البداية
+      if (calc !== h) return { ok: false, row: i + 1, n: n };
+      prev = h; n++;
+    }
+    return { ok: true, n: n };
+  } catch (e) { return { ok: null }; }
+}
+// تسجيل عمليات العرض والتصدير الحساسة من الواجهة (فتح الخزنة، تصدير كشف، نسخة احتياطية …)
+var LOG_OK = { 'فتح الخزنة': 'vault', 'تصدير كشف': 'export', 'طباعة كشف': 'export', 'قفل تلقائي — فشل الفتح': 'login', 'فتح القفل': 'login', 'نسخة احتياطية': 'backup' };
+ACTIONS.secLog = function (req, s) {
+  if (s.kind !== 'staff') return { ok: false };
+  var a = String(req.op || ''); if (!LOG_OK[a]) return { ok: false, error: 'عملية غير معروفة' };
+  audit_(s.me.id, s.me.name, a, LOG_OK[a], String(req.ref || '').slice(0, 60), String(req.note || '').slice(0, 200), '', devOf_(s));
+  return { ok: true };
+};
+// موافقة/رفض جهاز جديد — للمهندس فقط
+ACTIONS.deviceDecide = function (req, s) {
+  if (s.kind !== 'staff' || !s.me.keyMaster) return { ok: false, error: 'اعتماد الأجهزة للمهندس عبدالرؤوف فقط' };
+  return locked_(function () {
+    var u = findRecord_('users', String(req.userId || '')); if (!u || !u.pendingDevice) return { ok: false, error: 'لا يوجد طلب جهاز' };
+    var pd = u.pendingDevice, ok = !!req.approve;
+    if (ok) { u.deviceId = pd.id; u.deviceInfo = pd.info; u.deviceAt = Date.now(); }
+    u.pendingDevice = null; writeRecords_([{ type: 'users', id: u.id, data: u }]);
+    audit_(s.me.id, s.me.name, ok ? 'اعتماد جهاز جديد' : 'رفض جهاز جديد', 'users', u.id, u.name + ' • ' + (pd.info || ''), '', devOf_(s));
+    return { ok: true, user: u };
+  });
+};
+// أرشيف المحذوفات الرقابي — للمهندس والمدير العام
+ACTIONS.trashList = function (req, s) {
+  if (s.kind !== 'staff' || !isGM_(s.me)) return { ok: false, error: 'أرشيف المحذوفات للمهندس والمدير العام فقط' };
+  var rows = readRecords_().rows.filter(function (r) { return r.deleted && r.json && r.type !== 'attendance'; });
+  rows.sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+  return { ok: true, items: rows.slice(0, 500).map(function (r) { var d = recData_(r) || {}; if (r.type === 'users') { delete d.pin; delete d.vaultPin; } return { type: r.type, id: r.id, at: r.updatedAt, data: r.type === 'hrProfiles' ? decFields_(d) : d }; }) };
+};
+ACTIONS.trashRestore = function (req, s) {
+  if (s.kind !== 'staff' || !isGM_(s.me)) return { ok: false, error: 'الاسترجاع للمهندس والمدير العام فقط' };
+  return locked_(function () {
+    var t = String(req.type || ''), id = String(req.id || ''), r = readRecords_().rows.filter(function (x) { return x.type === t && x.id === id; })[0];
+    if (!r || !r.deleted || !r.json) return { ok: false, error: 'السجل غير موجود في الأرشيف' };
+    var d = recData_(r); writeRecords_([{ type: t, id: id, data: d }]);
+    audit_(s.me.id, s.me.name, 'استرجاع من أرشيف المحذوفات', t, id, auditSummary_(t, d, id), '', devOf_(s));
+    return { ok: true, record: { type: t, id: id, data: t === 'hrProfiles' ? decFields_(d) : d } };
+  });
+};
+// النسخة الاحتياطية الكاملة (تُشفَّر بكلمة مرور على جهاز المدير قبل الحفظ)
+ACTIONS.backupExport = function (req, s) {
+  if (s.kind !== 'staff' || !isGM_(s.me)) return { ok: false, error: 'النسخ الاحتياطي للمهندس والمدير العام فقط' };
+  var rows = readRecords_().rows, out = [];
+  rows.forEach(function (r) { var d = recData_(r); if (!d) return; if (r.type === 'users') { delete d.pin; delete d.vaultPin; } if (r.type === 'hrProfiles') d = decFields_(d); out.push({ type: r.type, id: r.id, deleted: r.deleted, at: r.updatedAt, data: d }); });
+  props_().setProperty('LAST_BACKUP', String(Date.now()));
+  audit_(s.me.id, s.me.name, 'نسخة احتياطية', 'backup', '', out.length + ' سجل', '', devOf_(s));
+  return { ok: true, at: Date.now(), version: SERVER_VERSION, records: out };
+};
+ACTIONS.backupRestore = function (req, s) {
+  if (s.kind !== 'staff' || !s.me.keyMaster) return { ok: false, error: 'الاسترجاع من نسخة احتياطية للمهندس عبدالرؤوف فقط' };
+  var list = (req.records || []).filter(function (x) { return x && TYPES.indexOf(x.type) >= 0 && x.id && x.data; });
+  return locked_(function () {
+    var idx = {}; readRecords_().rows.forEach(function (r) { idx[r.type + '|' + r.id] = r; });
+    var w = list.filter(function (x) { var c = idx[x.type + '|' + x.id]; return !x.deleted && (!c || c.deleted || req.overwrite); })
+      .map(function (x) { var d = x.data; if (x.type === 'hrProfiles') d = encFields_(d); return { type: x.type, id: x.id, data: d }; });
+    if (w.length) writeRecords_(w);
+    audit_(s.me.id, s.me.name, 'استرجاع نسخة احتياطية', 'backup', '', w.length + ' سجل' + (req.overwrite ? ' (مع الاستبدال)' : ' (المفقود والمحذوف فقط)'), '', devOf_(s));
+    return { ok: true, restored: w.length };
+  });
+};
+// نسخة آلية أسبوعية من قاعدة البيانات في Drive (آخر 8 نسخ) + تذكير المدير بنسخة خارجية
+function encMigrate_() {
+  var p = props_(); if (p.getProperty('ENC_MIG1')) return;
+  var w = readRecords_().rows.filter(function (r) { return r.type === 'hrProfiles' && !r.deleted; }).map(function (r) { return { type: 'hrProfiles', id: r.id, data: encFields_(recData_(r)) }; });
+  if (w.length) writeRecords_(w);
+  p.setProperty('ENC_MIG1', '1');
+}
+function weeklyBackupRun_() {
+  try { encMigrate_(); } catch (e) { Logger.log('encmig: ' + e); }
+  var p = props_(), now = Date.now(), last = +p.getProperty('AUTO_BACKUP') || 0;
+  if (now - last < 7 * 864e5) return;
+  p.setProperty('AUTO_BACKUP', String(now));
+  try {
+    var f = DriveApp.getFileById(book_().getId()), parents = f.getParents(), dir = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
+    var it = dir.getFoldersByName('نسخ احتياطية — الرصيص'), bk = it.hasNext() ? it.next() : dir.createFolder('نسخ احتياطية — الرصيص');
+    f.makeCopy('نسخة ' + riyadh_('yyyy-MM-dd'), bk);
+    var L = [], fi = bk.getFiles(); while (fi.hasNext()) L.push(fi.next());
+    L.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); }).slice(8).forEach(function (x) { x.setTrashed(true); });
+    audit_('', 'النظام', 'نسخة احتياطية آلية', 'backup', '', 'Drive • ' + riyadh_('yyyy-MM-dd'));
+  } catch (e) { Logger.log('autobackup: ' + e); }
+  var lb = +p.getProperty('LAST_BACKUP') || 0;
+  if (now - lb > 7 * 864e5) {
+    var to = allOf_('users').filter(function (u) { return u.keyMaster && /@/.test(String(u.email || '')); }).map(function (u) { return u.email; });
+    if (to.length) try { MailApp.sendEmail({ to: to.join(','), subject: 'تذكير: خذ نسخة احتياطية خارجية — الرصيص', htmlBody: '<div dir="rtl" style="font-family:Tahoma">مرّ أكثر من 7 أيام دون نسخة احتياطية خارجية مشفّرة. افتح التطبيق ← مركز الأمان ← النسخ الاحتياطي.</div>' }); } catch (e) {}
+  }
+}
+/* تشفير الحقول الحساسة في قاعدة البيانات (الهوية، الآيبان، الرواتب) — HMAC-SHA256 كمولد مفاتيح (CTR) + بصمة سلامة */
+var ENC_FIELDS = ['idNo', 'iban', 'basic', 'housing', 'transport', 'other', 'passportNo'];
+function fieldKey_() { var p = props_(), k = p.getProperty('FIELD_KEY'); if (!k) { k = Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid(); p.setProperty('FIELD_KEY', k); } return k; }
+function ks_(key, iv, n) { var out = [], c = 0; while (out.length < n) { out = out.concat(u8_(Utilities.computeHmacSha256Signature(iv + ':' + (c++), key))); } return out.slice(0, n); }
+function encVal_(v) {
+  if (v == null || v === '' || /^enc1:/.test(String(v))) return v;
+  var key = fieldKey_(), iv = Utilities.getUuid().replace(/-/g, '').slice(0, 16), b = u8_(Utilities.newBlob(JSON.stringify(v)).getBytes()), k = ks_(key, iv, b.length);
+  var ct = b.map(function (x, i) { var y = x ^ k[i]; return y > 127 ? y - 256 : y; }), b64 = Utilities.base64Encode(ct);
+  return 'enc1:' + iv + ':' + b64 + ':' + Utilities.base64Encode(Utilities.computeHmacSha256Signature(iv + b64, key + ':mac')).slice(0, 16);
+}
+function decVal_(v) {
+  var m = /^enc1:([^:]+):([^:]+):([^:]+)$/.exec(String(v || '')); if (!m) return v;
+  var key = fieldKey_(); if (Utilities.base64Encode(Utilities.computeHmacSha256Signature(m[1] + m[2], key + ':mac')).slice(0, 16) !== m[3]) return null;
+  var ct = u8_(Utilities.base64Decode(m[2])), k = ks_(key, m[1], ct.length), pt = ct.map(function (x, i) { var y = x ^ k[i]; return y > 127 ? y - 256 : y; });
+  try { return JSON.parse(Utilities.newBlob(pt).getDataAsString()); } catch (e) { return null; }
+}
+function encFields_(d) { if (!d) return d; var o = JSON.parse(JSON.stringify(d)); ENC_FIELDS.forEach(function (f) { if (o[f] != null && o[f] !== '') o[f] = encVal_(o[f]); }); return o; }
+function decFields_(d) { if (!d) return d; var o = JSON.parse(JSON.stringify(d)); ENC_FIELDS.forEach(function (f) { if (o[f] != null) o[f] = decVal_(o[f]); }); return o; }

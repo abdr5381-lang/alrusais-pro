@@ -767,3 +767,14 @@ html[data-theme=light] .rp-cols button{background:#fff!important;color:#334155!i
   .rp-tw{overflow:visible}.rp-t{min-width:0;font-size:9.5px}.rp-t th,.rp-t tr.rp-grp td,.rp-t tr.rp-sum td,.rp-t tfoot td,.rp-t tr.rp-exp td,.rp-t tr.rp-soon td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .rp-t thead{display:table-header-group}.rp-t tr{page-break-inside:avoid}
 }
+/* v3.17 منظومة الأمان */
+#wm{position:fixed;inset:0;z-index:44;pointer-events:none;background-repeat:repeat}
+#lockov{position:fixed;inset:0;z-index:1000;background:radial-gradient(circle at top,#14234a,#070D1C 60%);display:flex;align-items:center;justify-content:center;padding:24px}
+.lk-box{width:100%;max-width:360px;text-align:center;display:flex;flex-direction:column;gap:10px;color:#f1f5f9}
+.lk-box b{font-size:16px;color:#f3d778}.lk-box small{color:#94a3b8;font-size:12px;margin-bottom:6px}.lk-box .btn{margin:0}.lk-box .brand-logo.bl-login{width:90px!important;height:90px!important;margin-bottom:4px!important}
+html[data-theme=light] #lockov{background:#F1F5F9}html[data-theme=light] .lk-box{color:#0F172A}html[data-theme=light] .lk-box b{color:#B48A1E}
+.sec-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.06)}.sec-row:last-child{border-bottom:0}
+.sec-row b{display:block;font-size:13px}.sec-row small{display:block;font-size:11px;color:#94a3b8;margin-top:2px}.sec-acts{display:flex;gap:6px}
+html[data-theme=light] .sec-row{border-color:#E2E8F0}
+.sec-st{padding:10px;border-radius:10px;font-size:12.5px;font-weight:700;margin:8px 0}.sec-st.bad{background:rgba(239,68,68,.12);color:#f87171}.sec-st.ok{background:rgba(16,185,129,.12);color:#34d399}
+.sec-pol{display:flex;flex-direction:column;gap:8px;font-size:12.5px;line-height:1.6}

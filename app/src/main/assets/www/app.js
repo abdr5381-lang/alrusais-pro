@@ -24,14 +24,15 @@ function idb() {
   });
 }
 const tx = (store, mode, fn) => new Promise((res, rej) => { const t = db.transaction(store, mode); const r = fn(t.objectStore(store)); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); });
-const kvGet = k => tx('kv', 'readonly', s => s.get(k));
-const kvSet = (k, v) => tx('kv', 'readwrite', s => s.put(v, k));
+// القيم الحساسة (البيانات، الجلسة، بصمات الرموز) تُشفَّر قبل التخزين على الجهاز — security.js
+const kvGet = async k => secUnwrap(k, await tx('kv', 'readonly', s => s.get(k)));
+const kvSet = async (k, v) => { const w = await secWrap(k, v); return tx('kv', 'readwrite', s => s.put(w, k)); };
 const photoSet = (id, data) => tx('photos', 'readwrite', s => s.put(data, id));
 const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.16 — كشوف العقود Excel و PDF';
+const APP_VERSION = '3.17 — منظومة الأمان المؤسسية';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -303,6 +304,7 @@ function hdr(title, back = true) {
 }
 function renderHeaderSync() {
   try { renderBnav(); } catch (e) {}
+  try { wmRefresh(); } catch (e) {}
   const b = $('#sync'); if (!b) return;
   const n = diffCount();
   if (!navigator.onLine) b.innerHTML = `${ic('offline')}<small>${n}</small>`;
@@ -359,17 +361,18 @@ async function cloudLogin(un, pw) {
   if (local) {
     // دخول فوري: الرمز مطابق لما حُفظ على هذا الجهاز — التحقق من الخادم والمزامنة يجريان في الخلفية
     SESSION = { token: c.token, uid: c.uid, kind: 'staff' }; kvSet('session', SESSION);
-    ME = local; enterApp();
+    ME = local; secFresh(); enterApp();
     if (navigator.onLine) bgRelogin(un, pw, key);
     return;
   }
   if (!navigator.onLine) return toast('لا يوجد اتصال — الدخول دون إنترنت متاح فقط لمن دخل سابقاً على هذا الجهاز');
   loginBusy(true);
   let r = null;
-  try { r = await api('login', { user: un, pin: pw }); } catch (e) { r = null; }
+  try { r = await api('login', { user: un, pin: pw, deviceId: devId(), device: devInfo() }); } catch (e) { r = null; }
   loginBusy(false);
   if (!r) return toast('تعذّر الاتصال بالخادم — حاول مرة أخرى');
-  if (!r.ok) return toast(r.error || 'بيانات الدخول غير صحيحة');
+  if (!r.ok) return r.pendingDevice ? modal(`<h2>📱 جهاز جديد</h2><p>${esc(r.error)}</p><p class="muted">لحماية بيانات الشركة، كل حساب مربوط بجهاز واحد. بعد موافقة المهندس عبدالرؤوف ادخل من جديد.</p>`) : toast(r.error || 'بيانات الدخول غير صحيحة');
+  secFresh();
   SESSION = { token: r.token, uid: r.me.id, kind: 'staff' }; kvSet('session', SESSION);
   offline[key] = { h: await sha(key + ':' + pw), uid: r.me.id, token: r.token }; kvSet('offlineCreds', offline);
   const i = S.users.findIndex(u => u.id === r.me.id); if (i < 0) S.users.push(r.me); else S.users[i] = Object.assign({}, S.users[i], r.me);
@@ -380,10 +383,10 @@ async function cloudLogin(un, pw) {
 // تحقق الخادم في الخلفية: يجدّد الجلسة، أو يُخرج المستخدم إذا تغيّر رمزه أو أُوقف حسابه
 async function bgRelogin(un, pw, key) {
   let r = null;
-  try { r = await api('login', { user: un, pin: pw }); } catch (e) { r = null; }
+  try { r = await api('login', { user: un, pin: pw, deviceId: devId(), device: devInfo() }); } catch (e) { r = null; }
   if (!r) return refreshAfterSync();
   if (!r.ok) {
-    if (/غير صحيح|موقوف|معطل|غير مسموح/.test(r.error || '')) {
+    if (r.pendingDevice || /غير صحيح|موقوف|معطل|غير مسموح|جهاز جديد/.test(r.error || '')) {
       const off = (await kvGet('offlineCreds')) || {}; delete off[key]; kvSet('offlineCreds', off);
       toast(r.error || 'بيانات الدخول لم تعد صحيحة'); ME = null; SESSION = null; kvSet('session', null); stack = []; return view(loginScreen);
     }
@@ -485,6 +488,8 @@ function notifications() {
   S.tickets.filter(t => t.status === 'closed' && now - t.closedAt < 7 * D).forEach(t => out.push({ k: 't' + t.id, t: 'اكتملت أعمال صيانة', b: `${unitLabel(unit(t.unitId))} — ${t.title}` }));
   S.inspections.filter(i => i.status === 'pending').forEach(i => out.push({ k: 'i' + i.id, t: 'مطابقة بانتظار الاعتماد', b: `${unitLabel(unit(i.unitId))} — ${user(i.by).name}` }));
   if (ME && isApprover(ME)) (S.attRequests || []).filter(r => r.status === 'pending' && canDecide(r)).forEach(r => out.push({ k: 'rq' + r.id + (r.step || 0), t: 'طلب بانتظار اعتمادك', b: `${user(r.userId).name || ''} — ${REQ_AR[r.kind] || r.kind} (${r.date})`, go: `view(hrCenter,'approvals')` }));
+  if (ME && ME.keyMaster) S.users.filter(u => u.pendingDevice && !u.disabled).forEach(u => out.push({ k: 'pd' + u.id + u.pendingDevice.at, t: '📱 طلب دخول من جهاز جديد', b: `${u.name} — ${u.pendingDevice.info || ''}`, go: "view(secCenter,'dev')" }));
+  if (ME && isGM(ME)) { const lb = +(localStorage.getItem('rs_lastbk') || 0); if (now - lb > 7 * D) out.push({ k: 'bk' + Math.floor(now / (7 * D)), t: '💾 حان موعد النسخة الاحتياطية الأسبوعية', b: lb ? `آخر نسخة مشفّرة منذ ${Math.floor((now - lb) / D)} يوماً` : 'لم تُؤخذ نسخة مشفّرة خارجية بعد', go: "view(secCenter,'bk')" }); }
   if (ME && (ME.keyMaster || ME.payroll)) docAlerts().forEach(a => out.push({ k: 'doc' + a.userId + a.key + a.date, t: `تنبيه انتهاء ${a.doc}`, b: `${a.name} — ${a.days < 0 ? 'منتهية' : 'باقي ' + a.days + ' يوم'} (${a.date})`, go: `view(hrCenter,'people')` }));
   if (ME && ME.attManager) (S.attReports || []).filter(r => now - (r.createdAt || 0) < 3 * D).forEach(r => out.push({ k: 'ar' + r.id, t: repTitle(r), b: repSummary(r), go: `openAttCenter('${r.id}')` }));
   return out;
@@ -639,8 +644,8 @@ window.reportView = reportView;
 /* ================= المسار الثاني: الخزنة ================= */
 window.openVault = () => {
   if (!ME.vault) return modal(`<h2>${ic('vault')} الخزنة مقفلة</h2><p>الخزنة متاحة فقط للأشخاص الثلاثة المصرح لهم.</p>`);
-  const dev = A ? A.deviceId() : 'browser';
-  if (ME.deviceId && ME.deviceId !== dev) return modal(`<h2 class="bad">⛔ جهاز غير معتمد</h2><p>حسابك مربوط بجهاز آخر. يمكن للمدير إعادة ربط الجهاز من الإعدادات.</p>`);
+  const dev = devId();
+  if (ME.deviceId && ME.deviceId !== dev && !ME.keyMaster) return modal(`<h2 class="bad">⛔ جهاز غير معتمد</h2><p>حسابك مربوط بجهاز آخر. يمكن للمدير إعادة ربط الجهاز من الإعدادات.</p>`);
   const step2 = () => {
     const m = modal(`<h2>${ic('vault')} التحقق الثنائي (2FA)</h2><label>رمز الخزنة</label><input id="vp" type="password"><button class="btn" id="vgo">فتح الخزنة</button>`);
     m.querySelector('#vgo').onclick = async () => {
@@ -905,11 +910,11 @@ async function dropUnitData(ids) {
   S.tickets = S.tickets.filter(t => !set.has(t.unitId));
   S.contracts = S.contracts.filter(c => !set.has(c.unitId));
   S.units = S.units.filter(u => !set.has(u.id));
-  for (const ph of photos) { try { await tx('photos', 'readwrite', st => st.delete(ph)); } catch (e) {} }
+  // لا تُحذف الصور من الجهاز: كل محذوف ينتقل لأرشيف المحذوفات ويمكن استرجاعه
 }
 window.delB = id => {
   const b = bld(id), n = S.units.filter(u => u.bId === id).length;
-  confirmBox('حذف عمارة', `سيتم حذف <b>${esc(b.name)}</b> مع ${n} وحدة وكل الجرد والصور والعقود والبلاغات المرتبطة بها. لا يمكن التراجع.`, 'حذف', async () => {
+  confirmBox('حذف عمارة', `سيتم حذف <b>${esc(b.name)}</b> مع ${n} وحدة وما يرتبط بها من جرد وعقود وبلاغات. تنتقل كلها إلى <b>أرشيف المحذوفات</b> ويمكن للمهندس أو المدير العام استرجاعها.`, 'حذف', async () => {
     await dropUnitData(S.units.filter(u => u.bId === id).map(u => u.id));
     S.buildings = S.buildings.filter(x => x.id !== id);
     await save(); toast('تم حذف العمارة'); settings('b');
@@ -918,14 +923,14 @@ window.delB = id => {
 window.delU = id => {
   const u = unit(id);
   document.querySelectorAll('.modal').forEach(m => m.remove());
-  confirmBox('حذف وحدة', `سيتم حذف ${esc(unitLabel(u))} مع جردها وصورها وعقدها وبلاغاتها.`, '', async () => {
+  confirmBox('حذف وحدة', `سيتم حذف ${esc(unitLabel(u))} مع جردها وعقدها وبلاغاتها — تنتقل إلى أرشيف المحذوفات ويمكن استرجاعها.`, '', async () => {
     await dropUnitData([id]); await save(); toast('تم حذف الوحدة'); settings('u');
   });
 };
 window.wipeAll = () => {
+  if (!ME.keyMaster) return toast('المسح الشامل للمهندس عبدالرؤوف فقط');
   confirmBox('البدء من جديد', 'سيتم حذف <b>كل العمائر والوحدات والجرد والصور والعقود والبلاغات</b>.<br>يبقى المستخدمون وكلمات السر وقائمة الأسعار كما هي. لا يمكن التراجع.', 'مسح', async () => {
     S.buildings = []; S.units = []; S.inspections = []; S.tickets = []; S.contracts = []; S.notifRead = []; S.pending = 0;
-    await tx('photos', 'readwrite', st => st.clear()); pendingPhotos = []; await kvSet('pendingPhotos', pendingPhotos);
     await save(); toast('تم المسح — أضف عمائرك الآن'); settings('b');
   });
 };
@@ -1719,7 +1724,7 @@ window.siteCodeView = siteCodeView; window.myLog = myLog;
   if (sess && sess.token && sess.kind === 'staff' && S.users.some(u => u.id === sess.uid)) {
     SESSION = sess; ME = S.users.find(u => u.id === sess.uid);
     if (!ME.mustChange && !ME.disabled) {
-      enterApp();
+      enterApp(); setTimeout(() => lockCheck(), 300); // فتح التطبيق بعد غياب أكثر من 5 دقائق يطلب الرمز
       if (navigator.onLine) refreshAfterSync();
       if (!A && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
       return;

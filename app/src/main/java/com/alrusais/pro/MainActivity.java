@@ -31,6 +31,13 @@ import android.os.Handler;
 import android.os.Looper;
 import androidx.core.location.LocationManagerCompat;
 import android.os.Build;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import androidx.core.view.WindowCompat;
@@ -500,6 +507,33 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private class Bridge {
+
+        /** تشفير مفتاح التخزين المحلي بمفتاح من مخزن أندرويد الآمن (Keystore) — لا يغادر الجهاز */
+        private SecretKey ksKey() throws Exception {
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null);
+            if (ks.containsAlias("rs_local")) return ((KeyStore.SecretKeyEntry) ks.getEntry("rs_local", null)).getSecretKey();
+            KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            g.init(new KeyGenParameterSpec.Builder("rs_local", KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
+            return g.generateKey();
+        }
+        @JavascriptInterface
+        public String seal(String b64) {
+            try {
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, ksKey());
+                byte[] iv = c.getIV(), ct = c.doFinal(Base64.decode(b64, Base64.NO_WRAP)), out = new byte[iv.length + ct.length];
+                System.arraycopy(iv, 0, out, 0, iv.length); System.arraycopy(ct, 0, out, iv.length, ct.length);
+                return Base64.encodeToString(out, Base64.NO_WRAP);
+            } catch (Exception e) { return ""; }
+        }
+        @JavascriptInterface
+        public String unseal(String b64) {
+            try {
+                byte[] in = Base64.decode(b64, Base64.NO_WRAP);
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.DECRYPT_MODE, ksKey(), new GCMParameterSpec(128, in, 0, 12));
+                return Base64.encodeToString(c.doFinal(in, 12, in.length - 12), Base64.NO_WRAP);
+            } catch (Exception e) { return ""; }
+        }
 
         /** هل الجوال في الوضع الليلي؟ (لخيار المظهر التلقائي) */
         @JavascriptInterface
