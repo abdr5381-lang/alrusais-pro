@@ -1,13 +1,13 @@
 {
-  "name": "شركة منصور الرصيص",
-  "short_name": "منصور الرصيص",
+  "name": "شركة منصور عبدالمحسن الرصيص العقارية",
+  "short_name": "شركة منصور عبدالمحسن الرصيص العقارية",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0B1730",
-  "theme_color": "#0B1730",
+  "background_color": "#070D1C",
+  "theme_color": "#070D1C",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
