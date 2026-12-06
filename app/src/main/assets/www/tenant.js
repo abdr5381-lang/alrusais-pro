@@ -41,7 +41,7 @@ async function tenantHome() {
   const D = 864e5, now = Date.now(), cs = Date.parse(c.start || ''), ce = Date.parse(c.end || '');
   const left = ce ? Math.ceil((ce - now) / D) : null;
   const cState = !ce ? '—' : cs && now < cs ? `يبدأ بعد ${Math.ceil((cs - now) / D)} يوماً` : left < 0 ? 'منتهي' : `نشط • متبقي ${left} يوماً`;
-  const pay = c.nextPay ? `${fmtD(c.nextPay)} ${c.nextPayPaid ? '<span class="ok">(مسدد ✔)</span>' : Date.parse(c.nextPay) < now ? '<span class="bad">(متأخرة)</span>' : '(غير مسددة)'}` : '<span class="tn-mut">لم تُحدد بعد</span>';
+  const np = nextPayOf(c), pay = !np ? '<span class="tn-mut">لم تُحدد بعد</span>' : np.all ? '<span class="ok">جميع الدفعات مسددة ✔</span>' : `${fmtD(np.date)} ${np.paid ? '<span class="ok">(مسدد ✔)</span>' : Date.parse(np.date) < now - 864e5 ? '<span class="bad">(متأخرة)</span>' : '(غير مسددة)'}${np.amount ? `<br><small style="display:inline;color:var(--mt)">${money(np.amount)} • دفعة ${np.idx}/${np.n}</small>` : ''}`;
   const TB = (k, icon, l) => `<button class="${tnTab === k ? 'on' : ''}" onclick="tnTabGo('${k}')">${icon}${l}</button>`;
   $('#app').innerHTML = `${ejStrip(c)}<div class="tn">
   <header class="tn-hdr">
@@ -155,8 +155,8 @@ window.tnContractView = () => {
     <p><b>ضمان الاستلام:</b> أعطال الشقة المكتشفة خلال أول 14 يوماً من بداية العقد تُصلح مجاناً.</p>
   </div>${c.fileUrl ? '' : '<p class="muted">النسخة الكاملة الموثقة متاحة على منصة إيجار.</p>'}`);
 };
-window.tnSignContract = () => {
-  if (!$('#tnAgree') || !$('#tnAgree').checked) return toast('أكّد الموافقة على شروط العقد أولاً');
+window.tnSignContract = (agreed) => {
+  if (!agreed && (!$('#tnAgree') || !$('#tnAgree').checked)) return toast('أكّد الموافقة على شروط العقد أولاً');
   const m = modal(`<h2>توقيع عقد الإيجار</h2><p class="muted">وقّع بإصبعك داخل المربع لاعتماد العقد رقم ${esc(tnContract().no)} إلكترونياً.</p><canvas class="sig" id="sig"></canvas>
     <div class="row" style="gap:8px"><button class="btn sec sp" onclick="sigClear()">مسح</button><button class="btn sp" id="tnSigGo">اعتماد التوقيع</button></div>`);
   sigInit(m.querySelector('#sig'));

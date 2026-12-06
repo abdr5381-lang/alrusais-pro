@@ -278,3 +278,33 @@ h2 .i{width:22px;height:22px;vertical-align:-4px}
 .ej-bar{background:var(--card);border:1px solid var(--bd);border-radius:11px;padding:8px 11px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px;flex-wrap:wrap;color:#fff}
 .ej-bar span{color:var(--mt)}.ej-bar b{color:var(--gl)}
 .ho-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}.ho-head b{display:block;color:var(--gl);font-size:14px}.ho-head small{color:var(--mt);font-size:11.5px}
+/* ================= إدارة العقود ================= */
+.ct-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:14px}
+.ct-tabs button{background:var(--card);border:1.5px solid var(--bd);border-radius:12px;padding:10px 4px;color:var(--mt);font-size:12.5px;font-weight:800;font-family:inherit}
+.ct-tabs button.on{border-color:var(--g);background:var(--gdim);color:var(--gl)}
+.ct-kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:12px}
+.ct-kinds button{background:#0a1329;border:1.5px solid var(--bd);border-radius:12px;padding:10px 4px;text-align:center;color:#fff;font-family:inherit;display:flex;flex-direction:column;align-items:center;gap:4px}
+.ct-kinds button.on{border-color:var(--g);background:var(--gdim)}.ct-kinds b{font-size:12.5px}.ct-kinds button.on b{color:var(--gl)}
+.ct-l{display:block;font-size:11.5px;color:var(--mt);margin:0 0 4px;font-weight:700}
+.ct-dyn{background:#0a1329;border:1px solid var(--bd);border-radius:12px;padding:10px;margin-bottom:10px;font-size:12.5px}
+.ct-sum{background:var(--gdim);border:1px solid rgba(212,175,55,.35);border-radius:10px;padding:9px 12px;font-size:12.5px;color:var(--gl);margin-bottom:12px;line-height:1.8}
+.ct-item{background:#0a1329;border:1px solid var(--bd);border-radius:13px;padding:12px;margin-bottom:9px;cursor:pointer;color:#fff}
+.ct-item:active{border-color:var(--g)}
+.ct-meta{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--mt)}
+.paper{background:#f8fafc;color:#0f172a;border-radius:12px;padding:14px;margin-bottom:12px;font-family:Tajawal,Tahoma,sans-serif}
+.pp-head{background:#fff;border:1.5px solid #cbd5e1;border-radius:12px;padding:10px 12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.pp-co{display:flex;align-items:center;gap:8px}.pp-co b{display:block;font-size:12.5px;color:#080f20}.pp-co small{font-size:10.5px;color:#64748b}
+.pp-logo{width:40px;height:40px;border-radius:9px;background:#080f20;border:1.5px solid #d4af37;object-fit:contain;padding:2px}
+.pp-ej{border-right:1.5px solid #e2e8f0;padding-right:10px;text-align:center;color:#00875a}.pp-ej small{display:block;font-size:9.5px}.pp-ej b{font-size:12px;direction:ltr;display:block}
+.pp-title{text-align:center;margin-bottom:10px}.pp-title b{display:block;font-size:16px;color:#080f20}.pp-title small{font-size:10.5px;color:#475569}
+.pp-sec{background:#00875a;color:#fff;font-size:12px;font-weight:800;padding:6px 10px;border-radius:7px 7px 0 0;margin-top:10px}
+.pp-t{width:100%;border-collapse:collapse;background:#fff;font-size:11.5px;margin-bottom:6px}
+.pp-t td{border:1px solid #cbd5e1;padding:6px 8px;font-weight:700;color:#0f172a}
+.pp-t td.k{background:#f1f5f9;color:#334155;width:26%}
+.pp-t .g{color:#00875a}.pp-t .r{color:#dc2626}
+.pp-plan td{text-align:center}
+.pp-terms{background:#fff;border:1px solid #cbd5e1;margin:0;padding:8px 26px 8px 10px;font-size:11.5px;line-height:1.8}
+.pp-sign{background:#fff;border:1.5px dashed #94a3b8;border-radius:10px;padding:10px;margin-top:10px;text-align:center;font-weight:800;font-size:12.5px}
+.pp-sign .g{color:#00875a}.pp-sign img{display:block;margin:8px auto 0;max-height:70px}
+.pp-note{font-size:10px;color:#64748b;text-align:center;margin-top:8px}
+@media print{.hdr,.hdr2,.btn{display:none!important}.paper{border:none}}

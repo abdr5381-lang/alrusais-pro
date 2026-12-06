@@ -20,10 +20,10 @@ let hoTab = 'in';
 
 function hoLists() {
   const C = S.contracts.filter(c => c.start || c.end);
-  const inL = C.filter(c => c.start && !c.vacated && hoDays(c.start) <= 14 && hoDays(c.start) >= -45 && !hoOf(c.id, 'in')).map(c => {
+  const inL = C.filter(c => c.start && !c.vacated && !c.transferred && hoDays(c.start) <= 14 && hoDays(c.start) >= -45 && !hoOf(c.id, 'in')).map(c => {
     const d = hoDays(c.start); return { c, mode: 'in', alert: d > 0 ? `عقد جديد يبدأ بعد ${d} يوم • جهّز التسليم` : d === 0 ? 'عقد جديد يبدأ اليوم • جاهز للتسليم' : `بدأ العقد منذ ${-d} يوم • لم يُسلَّم بمحضر` };
   });
-  const outL = C.filter(c => c.end && !c.vacated && hoDays(c.end) <= 7 && hoDays(c.end) >= -60 && !hoOf(c.id, 'out')).map(c => {
+  const outL = C.filter(c => c.end && !c.vacated && !c.transferred && hoDays(c.end) <= 7 && hoDays(c.end) >= -60 && !hoOf(c.id, 'out')).map(c => {
     const d = hoDays(c.end); return { c, mode: 'out', alert: d > 0 ? `ينتهي العقد خلال ${d} ${d === 1 ? 'يوم' : 'أيام'} • إشعار استباقي` : d === 0 ? 'انتهى العقد اليوم • مطلوب جرد إخلاء وحصر تلفيات' : `انتهى العقد منذ ${-d} يوم • مطلوب جرد إخلاء` };
   });
   const pend = (S.handovers || []).filter(h => !h.deleted && (h.status === 'pending_sign' || h.status === 'disputed' || (h.status === 'signed' && Date.now() - (h.signedAt || 0) < 30 * 864e5))).sort((a, b) => (a.status === 'disputed' ? -1 : 0) - (b.status === 'disputed' ? -1 : 0) || b.at - a.at);

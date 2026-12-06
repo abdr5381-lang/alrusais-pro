@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.5 — ربط العقود بمنصة إيجار';
+const APP_VERSION = '3.6 — إدارة العقود والتقبيل';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -285,7 +285,7 @@ function leaveVault() { if (vaultOpen) { vaultOpen = false; A && A.setSecure(fal
 const user = id => S.users.find(u => u.id === id) || { name: '—' };
 const bld = id => S.buildings.find(b => b.id === id) || { name: '—' };
 const unit = id => S.units.find(u => u.id === id);
-const unitLabel = u => u ? `${bld(u.bId).name} — شقة ${u.no}` : '—';
+const unitLabel = u => u ? `${bld(u.bId).name} — ${/^\d/.test(String(u.no)) ? 'شقة ' : ''}${u.no}` : '—';
 
 function hdr(title, back = true) {
   const n = notifications().filter(x => !S.notifRead.includes(x.k)).length;
@@ -524,6 +524,7 @@ function home() {
     <button class="act" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشاغر الجاهز + واتساب</small></button>
     <button class="act" style="grid-column:span 2;min-height:90px" onclick="view(marketingTeam)">${hexIc('pending')}<b>الحضور والانصراف</b><small>الموظفون، الدوام، مواقع العمل</small></button>
     <button class="act" style="grid-column:span 2;min-height:70px" onclick="view(siteCodeView)">${hexIc('pending')}<b>رمز الموقع المتغيّر</b><small>يُعرض للموظفين عند الحضور — يتجدد كل 30 ثانية</small></button>
+    ${ctHomeBtn()}
     ${hoHomeBtn()}
     ${hrBtn(true)}
     ${ME.attManager ? `<button class="act gold" style="grid-column:span 2;min-height:90px" onclick="openAttCenter()">${hexIc('vault', true)}<b>كشوف الحضور والانصراف</b><small>للمسؤول فقط — ${(S.attReports || []).filter(r => r.date === todayStr()).length} كشف اليوم</small></button>` : ''}
