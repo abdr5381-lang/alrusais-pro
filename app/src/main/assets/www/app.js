@@ -31,7 +31,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.12 — تعدد اللغات والمظهر';
+const APP_VERSION = '3.13 — شاشة الدخول';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -324,15 +324,15 @@ window.logout = async () => {
 /* ================= الدخول ================= */
 function loginScreen(tab = 'staff') {
   $('#app').innerHTML = `<div class="login"><div class="login-lang">${quickPrefs()}</div>${LOGO('blogo')}
-  <h2 class="center">شركة منصور الرصيص</h2><p class="center muted">نظام الجرد وإدارة الأملاك — شركة منصور عبدالمحسن الرصيص العقارية</p>
+  <h2 class="center lg-title">شركة منصور الرصيص</h2><p class="center lg-tag">رؤية عقارية متكاملة.. ترتقي بجودة السكن والاستثمار</p>
   <div class="tabs"><button class="btn ${tab === 'staff' ? '' : 'sec'} sm" onclick="loginTab('staff')">دخول الموظفين</button><button class="btn ${tab === 'tenant' ? '' : 'sec'} sm" onclick="loginTab('tenant')">بوابة المستأجر</button></div>
   ${tab === 'staff' ? `
     <form onsubmit="event.preventDefault();doLogin()" autocomplete="off">
     <label>اسم المستخدم</label><input id="lu" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" onkeydown="if(event.key==='Enter'){event.preventDefault();$('#lp').focus()}">
     <label>الرمز السري (أحرف أو أرقام)</label><input id="lp" type="password" autocomplete="current-password" enterkeyhint="go">
     <button class="btn" id="lgo" type="submit">دخول</button></form>
-    <p class="muted center">الرموز يصدرها المهندس عبدالرؤوف حسن — تواصل معه للحصول على رمزك</p>
-    <p class="muted center" style="opacity:.6">الإصدار ${APP_VERSION}</p>` : `
+    <p class="center lg-sup"><span>الرموز يصدرها المهندس عبدالرؤوف حسن</span> • <a class="lg-ph" href="tel:0570879281" dir="ltr">0570879281</a><a class="lg-wa" href="https://wa.me/966570879281" aria-label="واتساب">واتساب</a></p>
+    <p class="center lg-ver">الإصدار ${APP_VERSION.split(' ')[0]}</p>` : `
     <label>رقم عقد الإيجار</label><input id="tc">
     <label>رقم الجوال</label><input id="tp" inputmode="tel" placeholder="05xxxxxxxx">
     <button class="btn" onclick="${CLOUD ? 'tenantCloud()' : 'tenantOtp()'}">${CLOUD ? 'دخول' : 'إرسال رمز التحقق'}</button><div id="otpbox"></div>`}
