@@ -9,7 +9,7 @@ var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var MAX_ACC = 35;    // متر — أضعف دقة GPS مقبولة عند الحضور
 var TOKEN_DAYS = 30;
-var SERVER_VERSION = '3.0';
+var SERVER_VERSION = '3.9';
 // التحديث التلقائي: ملف المحمّل في Apps Script يجلب هذا الكود من GitHub
 var GH_REPO = 'abdr5381-lang/alrusais-pro';
 var APP_NAME = 'شركة منصور الرصيص';
@@ -84,6 +84,7 @@ function writeRecords_(list) {
     var key = x.type + '|' + x.id, ex = idx[key];
     var json = x.deleted ? '' : JSON.stringify(x.data);
     var row = [x.type, x.id, now, !!x.deleted, json];
+    x._new = !ex || ex.deleted; if (ex && !ex.deleted) x._old = ex.json;
     if (ex) { all.sh.getRange(ex.row, 1, 1, 5).setValues([row]); ex.json = json; ex.deleted = !!x.deleted; ex.updatedAt = now; }
     else { appends.push(row); idx[key] = { type: x.type, id: x.id, json: json, deleted: !!x.deleted }; }
   });
@@ -213,8 +214,9 @@ ACTIONS.login = function (req) {
   var users = allOf_('users'), me = null;
   for (var i = 0; i < users.length; i++) if (String(users[i].user).toLowerCase() === un) me = users[i];
   var c = me && creds_().map[me.id];
-  if (!me || !c || !c.pinHash || hash_(c.salt, pin) !== c.pinHash) { failed_(un); return { ok: false, error: 'بيانات الدخول غير صحيحة' }; }
+  if (!me || !c || !c.pinHash || hash_(c.salt, pin) !== c.pinHash) { failed_(un); audit_(me ? me.id : '', me ? me.name : un, 'دخول فاشل', 'login', un, 'رمز أو اسم دخول غير صحيح'); return { ok: false, error: 'بيانات الدخول غير صحيحة' }; }
   if (Math.random() < 0.05) cleanTokens_();
+  audit_(me.id, me.name, 'تسجيل دخول', 'login', me.id, String(req.device || '').slice(0, 60));
   return { ok: true, token: newToken_({ kind: 'staff', uid: me.id }), me: me, mustChange: !!me.mustChange };
 };
 ACTIONS.login.open = true;
@@ -228,7 +230,8 @@ ACTIONS.tenantLogin = function (req) {
     var cp = String(cs[i].phone || '').replace(/\D/g, '');
     if (String(cs[i].no) === no && cp.slice(-9) === ph.slice(-9)) c = cs[i];
   }
-  if (!c) { failed_('t_' + no); return { ok: false, error: 'لا يوجد عقد مطابق لرقم العقد والجوال' }; }
+  if (!c) { failed_('t_' + no); audit_('', 'مستأجر', 'دخول فاشل', 'login', no, 'دخول مستأجر — عقد/جوال غير مطابق'); return { ok: false, error: 'لا يوجد عقد مطابق لرقم العقد والجوال' }; }
+  audit_('t:' + c.id, c.tenant, 'تسجيل دخول', 'login', c.id, 'بوابة المستأجر — عقد ' + c.no);
   return { ok: true, token: newToken_({ kind: 'tenant', contractId: c.id, unitId: c.unitId }), contract: c };
 };
 ACTIONS.tenantLogin.open = true;
@@ -537,6 +540,7 @@ ACTIONS.push = function (req, s) {
       (ok ? accepted : rejected).push(x);
     });
     var now = writeRecords_(accepted);
+    auditPush_(s, accepted, rejected);
     return { ok: true, now: now, accepted: accepted.length, rejected: rejected.map(function (x) { return x.type + '|' + x.id; }),
       reasons: rejected.filter(function (x) { return x.reason; }).map(function (x) { return x.reason; }) };
   });
@@ -826,7 +830,7 @@ function faceDistance_(uid, desc) {
 }
 ACTIONS.resetFace = function (req, s) {
   if (s.kind !== 'staff' || !s.me.keyMaster) return { ok: false, error: 'غير مسموح' };
-  return locked_(function () { var F = faces_(), t = F.map[String(req.userId || '')]; if (t) F.sh.deleteRow(t.row); return { ok: true }; });
+  return locked_(function () { var F = faces_(), t = F.map[String(req.userId || '')]; if (t) F.sh.deleteRow(t.row); var fu = findRecord_('users', String(req.userId || '')); audit_(s.me.id, s.me.name, 'إعادة تسجيل الوجه', 'users', String(req.userId || ''), fu ? fu.name : ''); return { ok: true }; });
 };
 
 /* ===== رمز الموقع المتغيّر كل 30 ثانية ===== */
@@ -862,6 +866,7 @@ ACTIONS.setCreds = function (req, s) {
   if (pin && pin.length < 6) return { ok: false, error: 'الرمز السري 6 خانات على الأقل' };
   return locked_(function () {
     setCreds_(target, pin, vp);
+    var tu = findRecord_('users', target); audit_(s.me.id, s.me.name, self ? 'تغيير الرمز' : 'إعادة تعيين الرمز', 'users', target, (tu ? tu.name : target) + (vp ? ' • رمز الخزنة' : ''));
     if (self && s.me.mustChange && pin) { s.me.mustChange = false; writeRecords_([{ type: 'users', id: s.me.id, data: s.me }]); }
     return { ok: true };
   });
@@ -872,7 +877,7 @@ ACTIONS.verifyVault = function (req, s) {
   var c = creds_().map[s.me.id];
   if (!c || !c.vaultHash) return { ok: false, error: 'لم يُحدَّد رمز خزنة لحسابك — تواصل مع المهندس عبدالرؤوف' };
   if (tooMany_('v_' + s.me.id)) return { ok: false, error: 'محاولات كثيرة — حاول بعد 15 دقيقة' };
-  if (hash_(c.salt, 'vault:' + String(req.vaultPin || '')) !== c.vaultHash) { failed_('v_' + s.me.id); return { ok: false, error: 'رمز الخزنة غير صحيح' }; }
+  if (hash_(c.salt, 'vault:' + String(req.vaultPin || '')) !== c.vaultHash) { failed_('v_' + s.me.id); audit_(s.me.id, s.me.name, 'محاولة خزنة فاشلة', 'vault', s.me.id, ''); return { ok: false, error: 'رمز الخزنة غير صحيح' }; }
   return { ok: true };
 };
 
@@ -892,6 +897,7 @@ ACTIONS.resetDevice = function (req, s) {
     var u = findRecord_('users', String(req.userId || ''));
     if (!u) return { ok: false, error: 'مستخدم غير موجود' };
     u.deviceId = null; writeRecords_([{ type: 'users', id: u.id, data: u }]);
+    audit_(s.me.id, s.me.name, 'فك ربط الجهاز', 'users', u.id, u.name);
     var pk = passkeys_(); pk.list.filter(function (k) { return k.userId === u.id; }).map(function (k) { return k.row; }).sort(function (a, b) { return b - a; }).forEach(function (r) { pk.sh.deleteRow(r); });
     return { ok: true, user: u };
   });
@@ -1258,4 +1264,64 @@ ACTIONS.serverUpdate = function (req, s) {
   if (!loaderActive_()) return { ok: false, error: 'التحديث التلقائي غير مفعّل — يحتاج لصق ملف المحمّل مرة واحدة' };
   var from = SERVER_VERSION;
   try { var v = __reloadSrc_(); return { ok: true, from: from, version: v }; } catch (e) { return { ok: false, error: e.message }; }
+};
+
+
+/* ===== سجل الرقابة والأمان (Audit Log): من أضاف/عدّل/حذف ماذا ومتى — للمهندس فقط، ولا يُعدَّل ولا يُحذف من التطبيق ===== */
+var AUDIT_HDR = ['at', 'uid', 'name', 'action', 'type', 'id', 'summary', 'changes'];
+var AUDIT_SKIP = { updatedAt: 1, photo: 1, photos: 1, media: 1, messages: 1, selfie: 1, sig: 1, descriptor: 1, face: 1, pin: 1, vaultPin: 1 };
+function auditSh_() { return sheetOrMake_('audit', AUDIT_HDR); }
+function auditRows_(rows) {
+  if (!rows.length) return;
+  try { var sh = auditSh_(); sh.getRange(sh.getLastRow() + 1, 1, rows.length, AUDIT_HDR.length).setValues(rows); } catch (e) {}
+}
+function audit_(uid, name, action, type, id, summary, changes) {
+  auditRows_([[Date.now(), String(uid || ''), String(name || ''), action, type, String(id || ''), String(summary || '').slice(0, 300), String(changes || '').slice(0, 500)]]);
+}
+function auditSummary_(t, d, id, find) {
+  d = d || {}; find = find || findRecord_;
+  if (t === 'contracts') return 'عقد ' + (d.no || id) + (d.tenant ? ' — ' + d.tenant : '');
+  if (t === 'units') { var b = d.bId ? find('buildings', d.bId) : null; return (b ? b.name + ' — ' : '') + 'وحدة ' + (d.no || id) + (d.status ? ' (' + d.status + ')' : ''); }
+  if (t === 'tickets') return (d.title || 'بلاغ') + (d.status ? ' — ' + d.status : '');
+  if (t === 'attendance' || t === 'attRequests' || t === 'payAdjust' || t === 'spotChecks') { var u = d.userId ? find('users', d.userId) : null; return (u ? u.name : '') + (d.kind ? ' • ' + d.kind : '') + (d.date ? ' • ' + d.date : ''); }
+  if (t === 'handovers') return 'محضر ' + (d.kind === 'out' ? 'استلام/إخلاء' : 'تسليم') + (d.status ? ' — ' + d.status : '');
+  if (t === 'hrProfiles') { var hu = find('users', id); return hu ? hu.name : id; }
+  return d.name || d.title || d.no || id;
+}
+function auditChanges_(oldJson, d, onlyNew) {
+  var o = {}; try { o = oldJson ? JSON.parse(oldJson) : {}; } catch (e) {}
+  d = d || {}; var keys = {}, out = [];
+  (onlyNew ? [] : Object.keys(o)).concat(Object.keys(d)).forEach(function (k) { keys[k] = 1; });
+  Object.keys(keys).forEach(function (k) {
+    if (AUDIT_SKIP[k]) { if (k === 'photo' && String(o[k] || '') !== String(d[k] || '')) out.push('photo: ' + (d[k] ? 'صورة جديدة' : 'حُذفت الصورة')); return; }
+    var a = JSON.stringify(o[k] === undefined ? null : o[k]), b = JSON.stringify(d[k] === undefined ? null : d[k]);
+    if (a === b) return;
+    var short = function (v) { v = v == null ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v); return v.length > 40 ? v.slice(0, 40) + '…' : v; };
+    out.push(k + ': ' + short(o[k]) + ' ← ' + short(d[k]));
+  });
+  return out.slice(0, 12).join(' | ');
+}
+function auditPush_(s, accepted, rejected) {
+  var who = s.kind === 'staff' ? s.me : null, uid = who ? who.id : 't:' + (s.contractId || ''), name = who ? who.name : 'مستأجر';
+  var now = Date.now(), rows = [], idx = null;
+  var find = function (t, id) { if (!idx) { idx = {}; readRecords_().rows.forEach(function (r) { if (!r.deleted) idx[r.type + '|' + r.id] = r; }); } var r = idx[t + '|' + id]; return r ? recData_(r) : null; };
+  if (!who && s.contractId) { var tc = find('contracts', s.contractId); if (tc) name = tc.tenant + ' (مستأجر)'; }
+  accepted.forEach(function (x) {
+    if (x.type === 'users' && x.data && x.data.id === uid && x._old && !auditChanges_(x._old, x.data)) return;
+    var act = x.deleted ? 'حذف' : x._new ? 'إضافة' : 'تعديل', ch = x.deleted || x._new ? '' : auditChanges_(x._old, x.data);
+    if (act === 'تعديل' && !ch) return; // لا تغيير فعلي
+    rows.push([now, uid, name, act, x.type, x.id, auditSummary_(x.type, x.deleted ? recData_({ json: x._old || '' }) : x.data, x.id, find).slice(0, 300), ch.slice(0, 500)]);
+  });
+  rejected.forEach(function (x) {
+    if (!x.deleted && x.data) { find('x', 'x'); var cr = idx[x.type + '|' + x.id]; if (cr && !auditChanges_(cr.json, x.data, true)) return; } // نسخة مطابقة لما في الخادم — ليست محاولة تعديل فعلية
+    rows.push([now, uid, name, 'مرفوض', x.type, x.id, auditSummary_(x.type, x.data, x.id, find).slice(0, 300), String(x.reason || 'غير مسموح').slice(0, 200)]); });
+  auditRows_(rows);
+}
+ACTIONS.auditList = function (req, s) {
+  if (s.kind !== 'staff' || !s.me.keyMaster) return { ok: false, error: 'سجل الرقابة للمهندس عبدالرؤوف فقط' };
+  var sh = auditSh_(), last = sh.getLastRow(), n = Math.min(Math.max(+req.limit || 600, 50), 2000);
+  if (last < 2) return { ok: true, rows: [] };
+  var start = Math.max(2, last - n + 1), v = sh.getRange(start, 1, last - start + 1, AUDIT_HDR.length).getValues(), rows = [];
+  for (var i = v.length - 1; i >= 0; i--) rows.push({ at: +v[i][0], uid: v[i][1], name: v[i][2], action: v[i][3], type: v[i][4], id: v[i][5], summary: v[i][6], changes: v[i][7] });
+  return { ok: true, rows: rows, total: last - 1 };
 };

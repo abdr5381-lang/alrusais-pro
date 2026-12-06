@@ -52,6 +52,8 @@ function rbAdd() {
   if (!rbForm) rbForm = { jobRole: 'marketer', mods: [...ROLE_MATRIX.marketer.mods], scope: [] };
   const F = rbForm, r = ROLE_MATRIX[F.jobRole];
   return `<div class="ho-box"><div class="ho-sec">${e ? 'تعديل صلاحيات: ' + esc(e.name) : 'بيانات الموظف والمسمى الوظيفي'}</div>
+    <div class="rb-photo"><span class="rb-pw" onclick="rbPhoto()">${avatarHTML({ name: F.name || '', photo: F.photo }, 'rb-pav')}<i>📷</i></span><div class="sp"><b>صورة الموظف</b><small>تظهر في دليل الموظفين وسجل الرقابة والقائمة الجانبية</small>
+      <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm sec" onclick="rbPhoto()">${F.photo ? 'تغيير الصورة' : '📷 التقاط / اختيار صورة'}</button>${F.photo ? '<button class="btn sm red" onclick="rbPhoto(1)">حذف</button>' : ''}</div></div></div>
     <div class="tk-g2"><div><label class="ct-l">اسم الموظف الكامل</label><input id="rb_name" class="tn-in" value="${esc(F.name || '')}" placeholder="مثال: مصعب / فخري / إسلام"></div>
       <div><label class="ct-l">رقم الجوال (اسم الدخول)</label><input id="rb_phone" class="tn-in" inputmode="tel" value="${esc(F.phone || '')}" placeholder="05xxxxxxxx" ${e ? 'disabled' : ''}></div></div>
     <div class="tk-g2"><div><label class="ct-l">المسمى الوظيفي</label><select id="rb_role" class="tn-in" onchange="rbRole(this.value)">${Object.entries(ROLE_MATRIX).map(([k, v]) => `<option value="${k}" ${F.jobRole === k ? 'selected' : ''}>${v.title}</option>`).join('')}</select></div>
@@ -66,6 +68,7 @@ function rbAdd() {
     ${e ? `<button class="btn sec" style="margin-top:8px" onclick="rbForm=null;rbacCenter('dir')">إلغاء</button>` : ''}</div>
     <p class="tn-mut">🔒 الإعدادات العليا وإدارة المستخدمين وخزنة الأصول وكشوف الحضور ومسيرات الرواتب لا تظهر إلا لمن فُعّلت له.</p>`;
 }
+window.rbPhoto = async rm => { rbKeep(); if (rm) rbForm.photo = null; else { const d = await pickPhoto(); if (!d) return; rbForm.photo = d; } rbacCenter('add'); };
 const rbKeep = () => { const v = id => ($('#' + id) || {}).value || ''; Object.assign(rbForm, { name: v('rb_name'), phone: v('rb_phone') || rbForm.phone, salary: v('rb_sal') }); };
 window.rbRole = k => { rbKeep(); rbForm.jobRole = k; rbForm.mods = [...ROLE_MATRIX[k].mods]; rbacCenter('add'); };
 window.rbMod = k => { rbKeep(); const M = rbForm.mods, i = M.indexOf(k); if (i >= 0) M.splice(i, 1); else M.push(k); rbacCenter('add'); };
@@ -86,6 +89,7 @@ window.rbSave = async () => {
     payroll: mods.includes('hr') || !!(e && e.payroll && mods.includes('hr')),
     approvals: r.approvals ? r.approvals.slice() : ((e && e.approvals) || []).filter(a => a !== 'supervisor' || F.jobRole === 'supervisor')
   });
+  if (F.photo) rec.photo = F.photo; else delete rec.photo;
   const pin = e ? null : rbPass();
   toast('جاري الحفظ…');
   const r1 = await api('push', { records: [{ type: 'users', id: rec.id, data: cleanRec('users', rec) }] });
@@ -124,14 +128,14 @@ function rbDir() {
   const L = S.users.filter(u => !u.disabled).sort((a, b) => (b.keyMaster ? 1 : 0) - (a.keyMaster ? 1 : 0));
   const scopeTxt = u => !Array.isArray(u.scope) || !u.scope.length ? 'جميع العمائر' : u.scope.map(id => bld(id).name).join('، ');
   return L.map(u => { const r = roleOf(u);
-    return `<div class="rb-card"><div class="ho-top"><div><b>${esc(u.name)}</b><div class="tn-mut">دخول: ${esc(u.user)}${u.phone && u.phone !== u.user ? ' • ' + esc(u.phone) : ''} • النطاق: ${esc(scopeTxt(u))}</div></div><span class="rb-badge">${esc(u.keyMaster ? 'المهندس — صلاحية كاملة' : r ? r.title : (u.title || ROLES[u.role]))}</span></div>
+    return `<div class="rb-card"><div class="ho-top"><span class="rb-pw sm" onclick="setUserPhoto('${u.id}')" title="صورة الموظف">${avatarHTML(u, 'rb-dav')}<i>📷</i></span><div class="sp"><b>${esc(u.name)}</b><div class="tn-mut">دخول: ${esc(u.user)}${u.phone && u.phone !== u.user ? ' • ' + esc(u.phone) : ''} • النطاق: ${esc(scopeTxt(u))}</div></div><span class="rb-badge">${esc(u.keyMaster ? 'المهندس — صلاحية كاملة' : r ? r.title : (u.title || ROLES[u.role]))}</span></div>
       <div class="rb-land">🎯 يفتح له تلقائياً: <b>${u.keyMaster ? 'لوحة التحكم الكاملة' : r ? r.landing : 'الرئيسية (صلاحيات النظام السابقة)'}</b></div>
       ${!u.keyMaster ? `<div class="ct-acts"><button class="wa" onclick="rbPreview('${u.id}')">👁️ معاينة شاشته</button><button onclick="rbEdit('${u.id}')">✎ الصلاحيات</button><button class="gold" onclick="rbResend('${u.id}')">📲 إرسال الدخول</button></div>` : ''}</div>`; }).join('');
 }
 window.rbEdit = id => {
   const u = S.users.find(x => x.id === id); if (!u) return;
   const jr = u.jobRole && ROLE_MATRIX[u.jobRole] ? u.jobRole : u.role === 'tech' ? 'technician' : u.role === 'marketing' ? 'worker' : u.role === 'admin' ? 'director' : 'inspector';
-  rbForm = { id, name: u.name, phone: u.phone || u.user, jobRole: jr, mods: Array.isArray(u.perms) ? u.perms.slice() : [...ROLE_MATRIX[jr].mods], scope: Array.isArray(u.scope) ? u.scope.slice() : [], salary: ((S.hrProfiles || []).find(x => x.id === id) || {}).basic || '' };
+  rbForm = { id, name: u.name, phone: u.phone || u.user, jobRole: jr, mods: Array.isArray(u.perms) ? u.perms.slice() : [...ROLE_MATRIX[jr].mods], scope: Array.isArray(u.scope) ? u.scope.slice() : [], photo: u.photo || null, salary: ((S.hrProfiles || []).find(x => x.id === id) || {}).basic || '' };
   rbacCenter('add');
 };
 window.rbPreview = id => {

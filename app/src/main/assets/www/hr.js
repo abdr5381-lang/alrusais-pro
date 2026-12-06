@@ -335,7 +335,7 @@ function hrPeople() {
   const L = staffList(), today = todayStr();
   return `<p class="muted">الملف الوظيفي والراتب ومواعيد الوثائق — تنبيه تلقائي بالإيميل قبل 30 يوماً من انتهاء الإقامة أو العقد أو فترة التجربة.</p>
   ${L.map(u => { const h = hp(u.id), al = Object.keys(DOCS_AR).filter(k => h[k] && daysBetween(today, h[k]) <= 30).map(k => `<span class="bad">⚠ ${DOCS_AR[k]} ${h[k]}</span>`).join(' ');
-    return `<div class="card" onclick="hrEdit('${u.id}')"><b>${esc(u.name)}</b> <small class="muted">${esc(u.title || ROLES[u.role])}</small><div class="muted">${h.basic ? `الأساسي ${sar(h.basic)} · السكن ${sar(h.housing)} · ${h.nationality === 'sa' ? 'سعودي' : h.nationality ? 'غير سعودي' : '—'} · ${esc(costCenterOf(u.id))}` : '<span style="color:#e0a040">لم يُستكمل الملف</span>'}</div>${al ? `<div>${al}</div>` : ''}</div>`; }).join('')}
+    return `<div class="card hr-pc" onclick="hrEdit('${u.id}')">${avatarHTML(u, 'hr-av')}<div class="sp"><b>${esc(u.name)}</b> <small class="muted">${esc(u.title || ROLES[u.role])}</small><div class="muted">${h.basic ? `الأساسي ${sar(h.basic)} · السكن ${sar(h.housing)} · ${h.nationality === 'sa' ? 'سعودي' : h.nationality ? 'غير سعودي' : '—'} · ${esc(costCenterOf(u.id))}` : '<span style="color:#e0a040">لم يُستكمل الملف</span>'}</div>${al ? `<div>${al}</div>` : ''}</div></div>`; }).join('')}
   <button class="btn sec" onclick="hrPick()">+ إضافة ملف لموظف آخر</button>`;
 }
 window.hrPick = () => { const L = S.users.filter(u => !u.disabled && !hp(u.id).id); if (!L.length) return toast('كل المستخدمين لهم ملفات'); form('اختر الموظف', [{ k: 'u', l: 'الموظف', v: L[0].id, opts: L.map(u => [u.id, u.name]) }], o => { setTimeout(() => hrEdit(o.u), 50); }); };

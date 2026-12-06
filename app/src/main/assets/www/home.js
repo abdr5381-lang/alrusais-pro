@@ -11,6 +11,8 @@ const HI = {
   shield: '<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>',
   mega: '<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>',
   lock: '<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  wallet: '<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M20 12V8H6a2 2 0 0 1 0-4h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>',
+  audit: '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
   cash: '<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>',
   list: '<svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
   grid: '<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>',
@@ -19,6 +21,37 @@ const HI = {
   gear: '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   eye: '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
   out: '<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>'
+};
+const shortName = n => String(n || '').replace(/^المهندس\s+/, 'م. ').replace(/^الأستاذ\s+/, 'أ. ');
+const meTitle = u => u.keyMaster ? 'مدير عام' : roleOf(u) ? roleOf(u).title : u.title || ROLES[u.role];
+const initialsOf = n => String(n || '').replace(/^(المهندس|الشيخ|الأستاذ|م\.|أ\.)\s+/, '').split(/\s+/).slice(0, 2).map(w => w[0] || '').join(' ') || 'م';
+// صورة الموظف (أو الأحرف الأولى إن لم تُضف صورة)
+window.avatarHTML = (u, cls = 'av') => u && u.photo ? `<img class="${cls} av-img" src="${esc(u.photo)}" alt="">` : `<span class="${cls}">${esc(initialsOf(u && u.name))}</span>`;
+// التقاط/اختيار صورة وضغطها إلى مربع 220px (يُخزَّن داخل سجل الموظف)
+window.pickPhoto = () => new Promise(res => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = () => { const f = inp.files && inp.files[0]; if (!f) return res(null);
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => { const S2 = 220, c = document.createElement('canvas'); c.width = c.height = S2; const g = c.getContext('2d'), m = Math.min(img.width, img.height);
+      g.drawImage(img, (img.width - m) / 2, (img.height - m) / 2 * 0.6, m, m, 0, 0, S2, S2); URL.revokeObjectURL(url);
+      let q = .8, d = c.toDataURL('image/jpeg', q); while (d.length > 30000 && q > .35) { q -= .1; d = c.toDataURL('image/jpeg', q); } res(d); };
+    img.onerror = () => { URL.revokeObjectURL(url); toast('تعذّر قراءة الصورة'); res(null); }; img.src = url; };
+  inp.click();
+});
+// تغيير صورة موظف مباشرة (للمهندس فقط) — من الدليل أو القائمة الجانبية
+window.setUserPhoto = async (id, remove) => {
+  if (!ME || !ME.keyMaster) return toast('إضافة صور الموظفين للمهندس عبدالرؤوف فقط');
+  const u = S.users.find(x => x.id === id); if (!u) return;
+  if (!navigator.onLine || !CLOUD) return toast('تحتاج اتصالاً بالإنترنت');
+  const d = remove ? null : await pickPhoto(); if (!remove && !d) return;
+  const rec = Object.assign({}, u); if (d) rec.photo = d; else delete rec.photo;
+  toast('جاري حفظ الصورة…');
+  const r = await api('push', { records: [{ type: 'users', id: u.id, data: cleanRec('users', rec) }] });
+  if (!r || !r.ok || (r.rejected || []).length) return toast((r && (r.reasons || [])[0]) || 'تعذّر حفظ الصورة');
+  if (d) u.photo = d; else delete u.photo; if (ME.id === u.id) { ME.photo = u.photo; if (!d) delete ME.photo; }
+  SNAP['users|' + u.id] = JSON.stringify(cleanRec('users', u)); await kvSet('state', S); await kvSet('snap', SNAP);
+  toast(d ? 'تم حفظ صورة ' + u.name + ' ✅' : 'تم حذف الصورة');
+  const top = stack[stack.length - 1]; if (top) top[0](...top[1]); if (document.querySelector('#drw.open')) openDrawer();
 };
 const isStaffUI = () => !!(ME && ME.role !== 'tech' && ME.role !== 'marketing');
 
@@ -44,8 +77,8 @@ function homeV2() {
     card(can('field'), 'e', HI.radar, 'GPS', 'live', 'رادار المعاينات الميدانية', 'الشواغر القريبة والحجز المبدئي 24 ساعة', 'view(fieldRadar)'),
     card(can('handover'), 'b', HI.key, hoN ? `${hoN} مهمة` : disputes ? `${disputes} اعتراض` : 'لا مهام معلقة', hoN || disputes ? 'warn' : '', 'التسليم والاستلام', 'محاضر الإخلاء، العدادات، وحصر التلفيات', 'view(handoverCenter)'),
     card(can('maint'), 'a', HI.wrench, urgentT ? `${urgentT} طارئ` : openT ? `${openT} مفتوح` : 'مكتمل', urgentT ? 'bad' : openT ? 'warn' : 'live', 'الصيانة والبلاغات', 'توزيع أوامر العمل والمحادثة وعروض الأسعار', 'view(maintAdmin)'),
-    card(can('collect') && Array.isArray(ME.perms), 'g', HI.cash, late ? `${late} متأخر` : '', late ? 'warn' : '', 'التحصيل وجدولة الدفعات', 'المتأخرات والتذكيرات وتسجيل السداد', 'view(collectView)'),
-    card(can('leasing'), 'b', HI.mega, `${ready} شواغر`, '', 'التأجير والإعلانات', 'مشاركة الشواغر الجاهزة عبر واتساب', 'view(leasing)')
+    card(can('leasing'), 'b', HI.mega, `${ready} شواغر`, '', 'التأجير والإعلانات', 'مشاركة الشواغر الجاهزة عبر واتساب', 'view(leasing)'),
+    card(can('collect') || can('contracts'), 'g', HI.wallet, late ? `${late} متأخر` : 'منتظم', late ? 'warn' : 'live', 'التحصيل والدفعات', 'متابعة الأقساط، السداد، وتذكيرات الدفع', 'view(collectView)')
   ].filter(Boolean);
   const hrPend = (S.attRequests || []).filter(canDecide).length, legacy = !Array.isArray(ME.perms) || ME.keyMaster;
   const team = [
@@ -58,7 +91,7 @@ function homeV2() {
   const hero = can('units') ? ['بدء مطابقة وجرد ميداني', 'الجرد الإلزامي بالصور • العمائر القريبة (GPS)', 'view(fieldStart)'] : can('field') ? ['رادار المعاينات الميدانية', 'الشواغر القريبة منك الآن (GPS)', 'view(fieldRadar)'] : can('collect') ? ['قسم التحصيل', 'الدفعات المتأخرة والمستحقة', 'view(collectView)'] : null;
   $('#app').innerHTML = `<div class="hm">
   <header class="hm-bar"><button class="hm-ib" onclick="openDrawer()" aria-label="القائمة">${HI.menu}</button>
-    <div class="hm-brand">${LOGO('hm-logo')}<div><b>شركة منصور عبدالمحسن الرصيص العقارية</b><small>${esc(ME.name)} • ${esc(ME.keyMaster ? 'مدير النظام (صلاحية كاملة)' : roleOf(ME) ? roleOf(ME).title : ME.title || ROLES[ME.role])}</small></div></div>
+    <div class="hm-brand">${LOGO('hm-logo')}<div><b>شركة منصور عبدالمحسن الرصيص العقارية</b><small>${esc(shortName(ME.name))} • ${esc(meTitle(ME))}</small></div></div>
     <button class="hm-ib hm-sync" id="sync" onclick="syncNow()" aria-label="المزامنة"></button><button class="hm-ib" onclick="showNotifs()" aria-label="التنبيهات">${HI.bell}${unread ? `<span class="hm-dot">${unread > 9 ? '9+' : unread}</span>` : ''}</button></header>
   <main class="hm-wrap">
     ${can('dash') ? `<section class="hm-kpi"><button onclick="view(unitList,'all')"><b>${U.length}</b><small>إجمالي الوحدات</small></button><button onclick="view(unitList,'vacant_ready')"><b style="color:#10b981">${ready}</b><small>شاغرة وجاهزة</small></button>
@@ -82,14 +115,12 @@ window.attHub = attHub;
 /* --- القائمة الجانبية (سحب من الحافة اليمنى) --- */
 function drawerHTML() {
   const it = (show, ic, l, go, tag, col) => show ? `<button class="dr-it" onclick="closeDrawer();${go}"><span class="dr-l"><span class="dr-ic"${col ? ` style="color:${col}"` : ''}>${ic}</span>${l}</span>${tag ? `<span class="dr-tag">${tag}</span>` : ''}</button>` : '';
-  const initials = String(ME.name || '').replace(/^(المهندس|الشيخ|الأستاذ)\s+/, '').split(/\s+/).slice(0, 2).map(w => w[0]).join(' ');
-  const g1 = [it(ME.keyMaster, HI.users, 'المستخدمون والصلاحيات', "view(rbacCenter,'dir')", 'RBAC'), it(isApprover(ME) || ME.payroll, HI.cash, 'الموارد البشرية والرواتب', "view(hrCenter,'live')"), it(ME.keyMaster, HI.eye, 'معاينة شاشة موظف', "view(rbacCenter,'dir')", '', '#34d399'), it(ME.keyMaster || !Array.isArray(ME.perms), HI.shield, 'الحضور والانصراف', 'view(marketingTeam)')].join('');
-  const adm = ME.role === 'admin' && can('settings');
-  const g2 = [it(adm, HI.bld, 'العمائر والوحدات', "openSettings('b')"), it(adm, HI.money, 'لائحة أسعار التلفيات', "openSettings('p')"), it(adm, HI.doc, 'العقود (الإعدادات)', "openSettings('c')"), it(ME.keyMaster, HI.gear, 'الخادم والتحديثات', "openSettings('s')")].join('');
-  const g3 = [it(can('contracts'), HI.doc, 'إدارة العقود والتنبيهات', "ctTab='radar';view(contractsCenter)"), it(can('handover'), HI.key, 'التسليم والاستلام', 'view(handoverCenter)'), it(can('maint'), HI.wrench, 'الصيانة والبلاغات', 'view(maintAdmin)'), it(can('collect'), HI.cash, 'التحصيل', 'view(collectView)'), it(can('field'), HI.radar, 'رادار المعاينات', 'view(fieldRadar)'), it(can('leasing'), HI.mega, 'التأجير والإعلانات', 'view(leasing)'), it(can('units'), HI.list, 'المطابقات بانتظار الاعتماد', 'view(pendingList)')].join('');
+  const km = !!ME.keyMaster, adm = ME.role === 'admin' && can('settings');
+  const g1 = [it(km, HI.users, 'المستخدمون والصلاحيات', "view(rbacCenter,'dir')", 'RBAC'), it(isApprover(ME) || ME.payroll || km, HI.cash, 'الموارد البشرية والرواتب', "view(hrCenter,'live')"), it(km, HI.eye, 'معاينة شاشة موظف', "view(rbacCenter,'dir')", '', '#34d399'), it(km || !Array.isArray(ME.perms), HI.shield, 'الحضور والانصراف', 'view(marketingTeam)')].join('');
+  const g2 = [it(adm, HI.bld, 'العمائر والوحدات', "openSettings('b')"), it(adm, HI.money, 'لائحة أسعار التلفيات', "openSettings('p')"), it(adm, HI.doc, 'إعدادات العقود وإيجار', "openSettings('c')"), it(km, HI.audit, 'سجل الرقابة', 'view(auditLog)', 'Audit Log', '#f87171'), it(km, HI.gear, 'الخادم والتحديثات', "openSettings('s')")].join('');
   return `<div class="dr-bd" onclick="closeDrawer()"></div><aside class="dr" role="dialog" aria-label="القائمة">
-    <div class="dr-hd"><div class="dr-prof"><span class="dr-av">${esc(initials || 'م')}</span><div><b>${esc(ME.name)}</b><small>${esc(ME.keyMaster ? 'مدير إدارة الأملاك والمشاريع' : roleOf(ME) ? roleOf(ME).title : ME.title || ROLES[ME.role])}</small><span class="dr-role">${ME.keyMaster || ME.role === 'admin' && !Array.isArray(ME.perms) ? '✔ صلاحية كاملة' : '✔ صلاحيات المسمى الوظيفي'}</span></div></div></div>
-    <div class="dr-body">${g1 ? `<div class="dr-grp">الموارد البشرية والمستخدمون</div>${g1}` : ''}${g3 ? `<div class="dr-grp">الأقسام</div>${g3}` : ''}${g2 ? `<div class="dr-grp">إعدادات النظام واللوائح</div>${g2}` : ''}</div>
+    <div class="dr-hd"><div class="dr-prof"><span class="dr-avw"${km ? ` onclick="setUserPhoto('${ME.id}')" title="تغيير الصورة"` : ''}>${avatarHTML(ME, 'dr-av')}${km ? '<i>📷</i>' : ''}</span><div><b>${esc(ME.name)}</b><small>${esc(km ? 'مدير عام — إدارة الأملاك والمشاريع' : meTitle(ME))}</small><span class="dr-role">${km || ME.role === 'admin' && !Array.isArray(ME.perms) ? '✔ صلاحية كاملة' : '✔ صلاحيات المسمى الوظيفي'}</span></div></div></div>
+    <div class="dr-body">${g1 ? `<div class="dr-grp">الموارد البشرية والمستخدمون</div>${g1}` : ''}${g2 ? `<div class="dr-grp">إعدادات النظام واللوائح</div>${g2}` : ''}${!g1 && !g2 ? '<p class="tn-mut" style="text-align:center;margin-top:30px">أقسامك متاحة من الشاشة الرئيسية والشريط السفلي</p>' : ''}</div>
     <div class="dr-ft"><div class="tn-mut" style="font-size:10.5px;margin-bottom:8px;text-align:center">${esc(APP_VERSION)}</div><button class="dr-out" onclick="closeDrawer();logout()">${HI.out} تسجيل الخروج الآمن</button></div></aside>`;
 }
 window.openDrawer = () => {
@@ -137,3 +168,39 @@ window.bnavGo = k => {
   if (k === 'contracts') ctTab = 'radar';
   const fn = window[String(it[4]).split(';').pop()]; stack = [[home, []]]; view(fn);
 };
+
+/* --- سجل الرقابة والأمان (للمهندس فقط) --- */
+let auF = { t: 'all', q: '' }, auRows = null;
+const AU_T = { buildings: 'عمارة', units: 'وحدة', inspections: 'مطابقة', tickets: 'بلاغ', contracts: 'عقد', users: 'مستخدم', config: 'إعدادات', marketers: 'موظف ميداني', attendance: 'بصمة', attRequests: 'طلب موظف', sites: 'موقع عمل', hrProfiles: 'ملف وظيفي', payAdjust: 'تعديل راتب', spotChecks: 'تحقق مفاجئ', handovers: 'محضر', leads: 'عميل', login: 'دخول', vault: 'خزنة' };
+const AU_F = [['all', 'الكل'], ['contracts', 'العقود'], ['users', 'المستخدمون'], ['login', 'الدخول'], ['att', 'الحضور'], ['tickets', 'الصيانة'], ['units', 'الوحدات'], ['bad', '⚠ مرفوض/فاشل']];
+const AU_C = { 'إضافة': '#34d399', 'تعديل': '#60a5fa', 'حذف': '#f87171', 'مرفوض': '#f87171', 'دخول فاشل': '#f87171', 'محاولة خزنة فاشلة': '#f87171', 'تسجيل دخول': '#94a3b8' };
+const AU_K = { status: 'الحالة', rent: 'الإيجار', tenant: 'المستأجر', phone: 'الجوال', end: 'النهاية', start: 'البداية', paidMap: 'الدفعات', perms: 'الصلاحيات', scope: 'النطاق', role: 'الدور', jobRole: 'المسمى', title: 'المسمى', name: 'الاسم', approved: 'الاعتماد', techId: 'الفني', photo: 'الصورة', disabled: 'التعطيل', vault: 'الخزنة', price: 'السعر', total: 'الإجمالي', basic: 'الأساسي', no: 'الرقم', deviceId: 'الجهاز', note: 'ملاحظة' };
+async function auditLog(reload) {
+  if (!ME || !ME.keyMaster) return home();
+  $('#app').innerHTML = hdr('سجل الرقابة والأمان') + `<div class="wrap tn-x"><div class="ho-head"><div>${LOGO('tn-logo')}</div><div class="sp"><b>سجل الرقابة والأمان (Audit Log)</b><small>كل إضافة وتعديل وحذف ودخول — يُسجَّل في الخادم ولا يمكن تعديله أو حذفه من التطبيق</small></div></div><div id="auBody"><p class="tn-mut" style="text-align:center">⏳ جاري جلب السجل من الخادم…</p></div></div>`;
+  if (!auRows || reload) {
+    if (!CLOUD || !navigator.onLine) { $('#auBody').innerHTML = '<p class="tn-mut" style="text-align:center">السجل محفوظ في الخادم — يحتاج اتصالاً بالإنترنت</p>'; return; }
+    const r = await api('auditList', { limit: 800 }).catch(() => null);
+    if (!r || !r.ok) { $('#auBody').innerHTML = `<p class="tn-mut" style="text-align:center">${esc((r && r.error) || 'تعذّر جلب السجل')}${r && r.error === 'unknown_action' ? ' — حدّث الخادم من «الخادم والتحديثات»' : ''}</p>`; return; }
+    auRows = r.rows || [];
+  }
+  auRender();
+}
+window.auditLog = auditLog;
+const auTr = s => esc(s).replace(/\b[a-z_]+\b/g, w => STATUS[w] || (TK_ST[w] && TK_ST[w][0]) || ({ approved: 'معتمد', rejected: 'مرفوض', pending: 'معلّق', disputed: 'معترض', signed: 'موقّع', draft: 'مسودة', new: 'جديد', in: 'حضور', out: 'انصراف' })[w] || w);
+function auRender() {
+  const q = auF.q.trim(), bad = x => /مرفوض|فاشل/.test(x.action);
+  const L = auRows.filter(x => auF.t === 'all' || (auF.t === 'bad' ? bad(x) : auF.t === 'att' ? /^att|spot|payAdjust/.test(x.type) : x.type === auF.t))
+    .filter(x => !q || [x.name, x.summary, x.changes, x.action, AU_T[x.type]].join(' ').includes(q));
+  const ch = s => esc(s).replace(/(^|\| )([a-zA-Z]+):/g, (m, p, k) => `${p}<b>${AU_K[k] || k}:</b>`);
+  const dn = new Date().toDateString(), nT = auRows.filter(x => new Date(x.at).toDateString() === dn).length;
+  $('#auBody').innerHTML = `<div class="ct-kpi" style="grid-template-columns:repeat(3,1fr)"><div><b>${auRows.length}</b><small>آخر العمليات</small></div><div><b>${nT}</b><small>اليوم</small></div><div><b style="color:#f87171">${auRows.filter(bad).length}</b><small>مرفوض / فاشل</small></div></div>
+    <input class="tn-in" placeholder="🔍 بحث بالاسم أو العقد أو الوحدة…" value="${esc(auF.q)}" oninput="auF.q=this.value;clearTimeout(window._auT);window._auT=setTimeout(auRender,250)" style="margin:10px 0">
+    <div class="au-f">${AU_F.map(([k, l]) => `<button class="${auF.t === k ? 'on' : ''}" onclick="auF.t='${k}';auRender()">${l}</button>`).join('')}</div>
+    <button class="btn sm sec" style="margin:8px 0" onclick="auditLog(true)">↻ تحديث</button>
+    ${L.slice(0, 300).map(x => { const u = S.users.find(y => y.id === x.uid); return `<div class="au-it"><div class="au-av">${u ? avatarHTML(u, 'au-a') : `<span class="au-a">${String(x.uid).startsWith('t:') ? '🏠' : '?'}</span>`}</div><div class="sp">
+      <div class="au-h"><b>${esc(x.name || '—')}</b><span style="color:${AU_C[x.action] || '#fbbf24'}">${esc(x.action)}</span><span class="au-t">${esc(AU_T[x.type] || x.type)}</span></div>
+      <div class="au-s">${auTr(x.summary || '')}</div>${x.changes ? `<div class="au-c">${ch(x.changes)}</div>` : ''}<div class="au-d">${fmtDT(x.at)}</div></div></div>`; }).join('') || '<p class="tn-mut" style="text-align:center">لا توجد عمليات مطابقة</p>'}
+    ${L.length > 300 ? `<p class="tn-mut" style="text-align:center">يُعرض أحدث 300 من ${L.length} — استخدم البحث للتضييق</p>` : ''}`;
+}
+window.auRender = auRender;
