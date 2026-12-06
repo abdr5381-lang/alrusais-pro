@@ -8,7 +8,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const fmtDT = d => { d = new Date(d); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
 const fmtD = d => d ? fmtDT(d).slice(0, 10) : '—';
-const money = n => (Math.round(n || 0)).toLocaleString('ar-SA') + ' ر.س';
+const numLoc = () => typeof LANG === 'undefined' || LANG === 'ar' ? 'ar-SA' : 'en-US';
+const money = n => (Math.round(n || 0)).toLocaleString(numLoc()) + (typeof LANG === 'undefined' || LANG === 'ar' ? ' ر.س' : LANG === 'ur' ? ' ریال' : ' SAR');
 function toast(m, ms) { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t.classList.remove('in'); void t.offsetWidth; t.classList.add('in'); t._h = setTimeout(() => t.style.display = 'none', ms || 2000); }
 window.toast = toast;
 
@@ -30,7 +31,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.11 — نظام التصميم الموحد';
+const APP_VERSION = '3.12 — تعدد اللغات والمظهر';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -289,10 +290,10 @@ const unitLabel = u => u ? `${bld(u.bId).name} — ${/^\d/.test(String(u.no)) ? 
 
 function hdr(title, back = true) {
   const n = notifications().filter(x => !S.notifRead.includes(x.k)).length, staff = typeof isStaffUI === 'function' && isStaffUI();
-  const lead = back && stack.length > 1 ? `<button class="ib gh" onclick="appBack()" aria-label="رجوع">${ic('back')}</button>` : staff ? `<button class="ib gh" onclick="openDrawer()" aria-label="القائمة">${HI.menu}</button>` : LOGO('hlogo');
+  const lead = back && stack.length > 1 ? `<button class="ib gh bk" onclick="appBack()" aria-label="رجوع">${ic('back')}</button>` : staff ? `<button class="ib gh" onclick="openDrawer()" aria-label="القائمة">${HI.menu}</button>` : LOGO('hlogo');
   return `<div class="hdr"><div class="hdr-r">${lead}<b class="hdr-t">${esc(title || 'شركة منصور عبدالمحسن الرصيص العقارية')}</b></div>
     <div class="hdr-l">${ME && !['tech', 'marketing'].includes(ME.role) ? `<button class="ib gh hsync" id="sync" onclick="syncNow()" aria-label="المزامنة"></button><button class="ib gh" onclick="showNotifs()" aria-label="التنبيهات">${HI.bell}${n ? `<span class="badge">${n > 9 ? '9+' : n}</span>` : ''}</button>` : ''}
-    ${staff ? '' : `<button class="ib gh" onclick="logout()" aria-label="خروج">${ic('logout')}</button>`}</div></div>`;
+    ${staff ? '' : `<button class="ib gh" onclick="langSheet()" aria-label="اللغة">🌐</button><button class="ib gh" onclick="logout()" aria-label="خروج">${ic('logout')}</button>`}</div></div>`;
 }
 function renderHeaderSync() {
   try { renderBnav(); } catch (e) {}
@@ -322,7 +323,7 @@ window.logout = async () => {
 
 /* ================= الدخول ================= */
 function loginScreen(tab = 'staff') {
-  $('#app').innerHTML = `<div class="login">${LOGO('blogo')}
+  $('#app').innerHTML = `<div class="login"><div class="login-lang">${quickPrefs()}</div>${LOGO('blogo')}
   <h2 class="center">شركة منصور الرصيص</h2><p class="center muted">نظام الجرد وإدارة الأملاك — شركة منصور عبدالمحسن الرصيص العقارية</p>
   <div class="tabs"><button class="btn ${tab === 'staff' ? '' : 'sec'} sm" onclick="loginTab('staff')">دخول الموظفين</button><button class="btn ${tab === 'tenant' ? '' : 'sec'} sm" onclick="loginTab('tenant')">بوابة المستأجر</button></div>
   ${tab === 'staff' ? `
@@ -808,9 +809,10 @@ function settings(tab = 'b') {
   if (tab === 'u') body = `<div class="units">${S.units.map(u => `<button class="u st-${u.status}" onclick="editU('${u.id}')">${esc(u.no)}<small>${esc(bld(u.bId).name.slice(0, 12))}</small></button>`).join('')}</div>`;
   if (tab === 'c') body = `<button class="btn" onclick="editC()">+ إدخال عقد جديد</button>` + S.contracts.map(c => `<div class="card" onclick="editC('${c.id}')"><b>عقد ${esc(c.no)} — ${esc(c.tenant)}</b><div class="muted">${esc(unitLabel(unit(c.unitId)))} · ينتهي ${fmtD(c.end)} · ${c.approved || c.signed ? 'العقد معتمد ✅' : 'العقد غير معتمد'} · ${c.received || c.signed ? 'تم الاستلام ✅' : 'لم يُستلم'}${(c.receiptNotes || []).length ? ` · <span style="color:#e0a040">📝 ${c.receiptNotes.length} ملاحظة استلام</span>` : ''}</div></div>`).join('');
   if (tab === 's') body = (CLOUD ? `<div class="card" id="srvcard"><b>🖥 الخادم</b><div class="muted" id="srvinfo">اضغط «فحص» لمعرفة الإصدار</div><div class="row" style="gap:8px;margin-top:8px"><button class="btn sm sec sp" onclick="serverCheck()">فحص التحديثات</button><button class="btn sm sp" onclick="serverUpdate()">تحديث الخادم</button></div></div>` : '') + `<button class="btn gold" style="margin-bottom:10px" onclick="view(rbacCenter)">👥 الموارد البشرية والصلاحيات (المسميات الوظيفية)</button><div class="row" style="margin-bottom:8px"><span class="muted sp">صلاحية الخزنة: ${S.users.filter(u => u.vault).length} من ${S.vaultLimit || 3}</span><button class="btn sm sec" onclick="setVaultLimit()">تغيير الحد</button></div>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.attManager ? ' · 📋 مسؤول الحضور' : ''}${u.payroll ? ' · 💰 الرواتب' : ''}${(u.approvals || []).length ? ' · ✅ معتمد طلبات' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
+  if (tab === 'l') body = `<div class="card">${prefsPanel()}</div>`;
   if (tab === 'p') body = `<div class="card"><table>${S.custody.map((n, i) => `<tr><td>${esc(n)}</td><td style="width:110px"><input type="number" value="${S.prices[n] || 0}" onchange="S.prices['${n.replace(/'/g, '')}']=+this.value;save()"></td></tr>`).join('')}</table></div>
     <div class="row"><input id="newc" placeholder="بند عهدة جديد"><button class="btn sm" onclick="addCustody()">إضافة</button></div>`;
-  $('#app').innerHTML = hdr('الإعدادات') + `<div class="wrap"><div class="tabs" style="flex-wrap:wrap">${T('b', 'العمائر')}${T('u', 'الوحدات')}${T('c', 'العقود')}${ME.keyMaster ? T('s', 'المستخدمون') : ''}${T('p', 'الأسعار')}</div>${body}</div>`;
+  $('#app').innerHTML = hdr('الإعدادات') + `<div class="wrap"><div class="tabs" style="flex-wrap:wrap">${T('b', 'العمائر')}${T('u', 'الوحدات')}${T('c', 'العقود')}${ME.keyMaster ? T('s', 'المستخدمون') : ''}${T('p', 'الأسعار')}${T('l', '🌐 اللغة والمظهر')}</div>${body}</div>`;
 }
 window.settings = settings;
 window.openSettings = t => { if (stack.length && stack[stack.length - 1][0] === settings) { stack[stack.length - 1] = [settings, [t]]; settings(t); } else view(settings, t); };

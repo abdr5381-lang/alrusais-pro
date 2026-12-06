@@ -96,8 +96,8 @@ function homeV2() {
   <main class="hm-wrap">
     ${can('dash') ? `<section class="hm-kpi"><button onclick="view(unitList,'all')"><b>${U.length}</b><small>إجمالي الوحدات</small></button><button onclick="view(unitList,'vacant_ready')"><b style="color:#10b981">${ready}</b><small>شاغرة وجاهزة</small></button>
       <button onclick="ctTab='radar';ctF.t='soon';view(contractsCenter)"><b style="color:#f59e0b">${ending}</b><small>ينتهي قريباً</small></button><button onclick="view(pendingList)"><b style="color:#60a5fa">${pendIns + waitSign}</b><small>بانتظار اعتماد</small></button></section>` : ''}
-    ${al ? `<button class="hm-alert" onclick="${al[3]}"><span>${al[0]}</span><div class="sp"><b>${al[1]}</b><small>${al[2]}</small></div><span class="gold">➔</span></button>` : ''}
-    ${hero ? `<button class="hm-hero" onclick="${hero[2]}"><span class="hm-hic">${HI.cam}</span><div class="sp"><b>${hero[0]}</b><small>${hero[1]}</small></div><span>←</span></button>` : ''}
+    ${al ? `<button class="hm-alert" onclick="${al[3]}"><span>${al[0]}</span><div class="sp"><b>${al[1]}</b><small>${al[2]}</small></div><span class="gold flip">←</span></button>` : ''}
+    ${hero ? `<button class="hm-hero" onclick="${hero[2]}"><span class="hm-hic">${HI.cam}</span><div class="sp"><b>${hero[0]}</b><small>${hero[1]}</small></div><span class="flip">←</span></button>` : ''}
     ${ops.length ? `<div class="hm-sec"><b>العقود والتأجير والتشغيل</b><small>${ops.length} أقسام</small></div><section class="hm-grid">${ops.join('')}</section>` : ''}
     ${team.length ? `<div class="hm-sec"><b>الموارد البشرية والرقابة الميدانية</b><small>إدارة الفريق والأصول</small></div><section class="hm-grid">${team.join('')}</section>` : ''}
     <div class="hm-hint">💡 اسحب من حافة الشاشة اليمنى أو اضغط ☰ لفتح ${ME.keyMaster ? 'المستخدمين والإعدادات' : 'القائمة'}</div>
@@ -121,7 +121,7 @@ function drawerHTML() {
   return `<div class="dr-bd" onclick="closeDrawer()"></div><aside class="dr" role="dialog" aria-label="القائمة">
     <div class="dr-hd"><div class="dr-prof"><span class="dr-avw"${km ? ` onclick="setUserPhoto('${ME.id}')" title="تغيير الصورة"` : ''}>${avatarHTML(ME, 'dr-av')}${km ? '<i>📷</i>' : ''}</span><div><b>${esc(ME.name)}</b><small>${esc(km ? 'مدير عام — إدارة الأملاك والمشاريع' : meTitle(ME))}</small><span class="dr-role">${km || ME.role === 'admin' && !Array.isArray(ME.perms) ? '✔ صلاحية كاملة' : '✔ صلاحيات المسمى الوظيفي'}</span></div></div></div>
     <div class="dr-body">${g1 ? `<div class="dr-grp">الموارد البشرية والمستخدمون</div>${g1}` : ''}${g2 ? `<div class="dr-grp">إعدادات النظام واللوائح</div>${g2}` : ''}${!g1 && !g2 ? '<p class="tn-mut" style="text-align:center;margin-top:30px">أقسامك متاحة من الشاشة الرئيسية والشريط السفلي</p>' : ''}</div>
-    <div class="dr-ft"><div class="tn-mut" style="font-size:10.5px;margin-bottom:8px;text-align:center">${esc(APP_VERSION)}</div><button class="dr-out" onclick="closeDrawer();logout()">${HI.out} تسجيل الخروج الآمن</button></div></aside>`;
+    <div class="dr-ft">${quickPrefs()}<div class="tn-mut" style="font-size:10.5px;margin:8px 0;text-align:center">${esc(APP_VERSION)}</div><button class="dr-out" onclick="closeDrawer();logout()">${HI.out} تسجيل الخروج الآمن</button></div></aside>`;
 }
 window.openDrawer = () => {
   if (!isStaffUI()) return;
@@ -135,8 +135,9 @@ window.closeDrawer = () => { const w = document.getElementById('drw'); if (w) { 
   document.addEventListener('touchend', e => {
     if (sx == null || !isStaffUI() || document.querySelector('.modal,.tk-ov,.tn-zoom') || $('#overlay').style.display === 'block') { sx = null; return; }
     const t = e.changedTouches[0], dx = sx - t.clientX, dy = Math.abs(t.clientY - sy), open = document.querySelector('#drw.open');
-    if (!open && sx > innerWidth - 28 && dx > 55 && dy < 60) openDrawer();
-    else if (open && dx < -55 && dy < 60) closeDrawer();
+    const ltr = document.documentElement.dir === 'ltr', d = ltr ? -dx : dx, edge = ltr ? sx < 28 : sx > innerWidth - 28;
+    if (!open && edge && d > 55 && dy < 60) openDrawer();
+    else if (open && d < -55 && dy < 60) closeDrawer();
     sx = null;
   }, { passive: true });
 })();

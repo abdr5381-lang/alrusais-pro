@@ -31,6 +31,10 @@ import android.os.Handler;
 import android.os.Looper;
 import androidx.core.location.LocationManagerCompat;
 import android.os.Build;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import android.os.Bundle;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
@@ -488,7 +492,33 @@ public class MainActivity extends AppCompatActivity {
     }
 
     // ===== الجسر بين الواجهة ونظام أندرويد =====
+    /** تغيّر الوضع الليلي في الجوال — يُبلَّغ للواجهة لتطبيق «المظهر التلقائي» */
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        if (webView != null) webView.evaluateJavascript("window.onSystemTheme&&window.onSystemTheme()", null);
+    }
+
     private class Bridge {
+
+        /** هل الجوال في الوضع الليلي؟ (لخيار المظهر التلقائي) */
+        @JavascriptInterface
+        public boolean nightMode() {
+            return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        }
+
+        /** لون شريط الحالة والتنقل حسب المظهر (داكن / فاتح) */
+        @JavascriptInterface
+        public void setBars(final String color, final boolean light) {
+            runOnUiThread(() -> {
+                try {
+                    int c = Color.parseColor(color);
+                    getWindow().setStatusBarColor(c); getWindow().setNavigationBarColor(c);
+                    WindowInsetsControllerCompat w = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+                    w.setAppearanceLightStatusBars(light); w.setAppearanceLightNavigationBars(light);
+                } catch (Exception ignored) { }
+            });
+        }
 
         /** منع تصوير الشاشة (SECURE_FLAG) — يُفعَّل داخل الخزنة */
         @JavascriptInterface

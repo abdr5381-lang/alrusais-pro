@@ -15,7 +15,7 @@ const hp = id => (S.hrProfiles || []).find(x => x.id === id) || {};
 const canHR = () => !!(ME && (ME.keyMaster || ME.payroll));
 const canSites = () => !!(ME && (ME.keyMaster || ME.attManager));
 const r2 = n => Math.round((+n || 0) * 100) / 100;
-const sar = n => (+n || 0).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const sar = n => (+n || 0).toLocaleString(numLoc(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const staffList = () => S.users.filter(u => !u.disabled && u.role !== 'tenant' && (u.role === 'marketing' || hp(u.id).basic || hp(u.id).id));
 
