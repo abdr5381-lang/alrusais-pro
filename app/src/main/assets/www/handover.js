@@ -5,6 +5,16 @@
 const HO_ST = { draft: ['مسودة', 'wait'], pending_sign: ['⏳ بانتظار توقيع المستأجر', 'wait'], disputed: ['⚠ اعتراض من المستأجر', 'out'], signed: ['✔ معتمد من المستأجر', 'done'] };
 const hoOf = (cid, mode) => (S.handovers || []).filter(h => h.contractId === cid && h.mode === mode && !h.deleted).sort((a, b) => b.at - a.at)[0] || null;
 const hoDays = d => Math.round((Date.parse(d) - Date.parse(todayStr())) / 864e5);
+// مرجع عقد منصة إيجار: يظهر فقط عند إدخال رقم العقد المسجل في المنصة (لا يُدّعى توثيق غير موجود)
+const EJ_IC = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V9.5z"/><path d="M9 11l2 2 4-4"/></svg>';
+const ejNo = c => c && c.ejarNo ? String(c.ejarNo) : '';
+const ejRef = c => ejNo(c) ? `عقد إيجار #${esc(ejNo(c))}` : `عقد ${esc(c.no || '')}`;
+function ejStrip(c) {
+  return ejNo(c) ? `<div class="ej-strip"><span class="ej-dot"></span><span>عقد مسجّل في منصة إيجار</span><b>#${esc(ejNo(c))}</b></div>` : '';
+}
+function ejBar(c, ref) {
+  return `<div class="ej-bar"><div><span>العقد:</span> <b>${ejNo(c) ? '✔ مسجّل في إيجار #' + esc(ejNo(c)) : esc(c.no || '—')}</b></div><div><span>المرجع:</span> <b>${esc(ref)}</b></div></div>`;
+}
 const canHO = () => !!(ME && ME.role !== 'tech' && ME.role !== 'marketing');
 let hoTab = 'in';
 
@@ -30,17 +40,19 @@ function handoverCenter(tab) {
   if (tab) hoTab = tab;
   const L = hoLists();
   const card = (o) => { const c = o.c, u = unit(c.unitId);
-    return `<div class="ho-card" onclick="view(hoForm,'${c.id}','${o.mode}')"><div class="ho-top"><div><b>${esc(unitLabel(u))}</b><div class="tn-mut">المستأجر: ${esc(c.tenant)} • عقد ${esc(c.no)}</div></div>
+    return `<div class="ho-card" onclick="view(hoForm,'${c.id}','${o.mode}')"><div class="ho-top"><div><b>${esc(unitLabel(u))}</b><div class="tn-mut">المستأجر: ${esc(c.tenant)} • ${ejRef(c)}</div></div>
       <span class="ho-tag ${o.mode === 'in' ? 'in' : 'out'}">${o.mode === 'in' ? 'تسليم عقد جديد' : 'إخلاء وحصر تلفيات'}</span></div><div class="ho-alert">🔔 ${o.alert}</div></div>`; };
   const pcard = h => { const c = S.contracts.find(x => x.id === h.contractId) || {}, u = unit(h.unitId), st = HO_ST[h.status] || HO_ST.pending_sign;
-    return `<div class="ho-card" onclick="view(hoView,'${h.id}')"><div class="ho-top"><div><b>${esc(unitLabel(u))}</b><div class="tn-mut">${h.mode === 'in' ? 'محضر تسليم' : 'محضر إخلاء'} • ${esc(c.tenant || '')} • عقد ${esc(c.no || '')}</div></div><span class="ho-tag ${st[1]}">${st[0]}</span></div>
+    return `<div class="ho-card" onclick="view(hoView,'${h.id}')"><div class="ho-top"><div><b>${esc(unitLabel(u))}</b><div class="tn-mut">${h.mode === 'in' ? 'محضر تسليم' : 'محضر إخلاء'} • ${esc(c.tenant || '')} • ${ejRef(c)}</div></div><span class="ho-tag ${st[1]}">${st[0]}</span></div>
       <div class="ho-alert">${h.status === 'signed' ? `✔ وُقّع إلكترونياً ${fmtDT(h.signedAt)}${h.mode === 'out' ? ` • التلفيات: ${money(h.total)}` : ''}` : h.status === 'disputed' ? `⚠ ${esc((h.disputes || []).slice(-1)[0]?.note || '')}` : `أُرسل ${fmtDT(h.sentAt || h.at)}${h.mode === 'out' ? ` • التلفيات: ${money(h.total)}` : ''}`}</div></div>`; };
   const list = hoTab === 'in' ? L.inL.map(card) : hoTab === 'out' ? L.outL.map(card) : L.pend.map(pcard);
-  $('#app').innerHTML = hdr('التسليم والاستلام الذكي') + `<div class="wrap tn-x">
+  const ejCount = S.contracts.filter(c => ejNo(c)).length;
+  $('#app').innerHTML = hdr('التسليم والاستلام الذكي') + `${ejCount ? `<div class="ej-strip"><span class="ej-dot"></span><span>${ejCount} من ${S.contracts.length} عقداً مربوطة برقم عقد منصة إيجار</span><b>Ejar</b></div>` : ''}<div class="wrap tn-x">
+    <div class="ho-head"><div>${LOGO('tn-logo')}</div><div class="sp"><b>شركة منصور عبدالمحسن الرصيص العقارية</b><small>إدارة العقود والتسليم والاستلام الموحد</small></div></div>
     <div class="ho-radar">
-      <button class="${hoTab === 'in' ? 'on' : ''}" onclick="handoverCenter('in')"><b style="color:#10b981">${L.inL.length}</b><small>عقود جديدة 🟢</small></button>
-      <button class="${hoTab === 'out' ? 'on' : ''}" onclick="handoverCenter('out')"><b style="color:#ef4444">${L.outL.length}</b><small>منتهية للإخلاء 🔴</small></button>
-      <button class="${hoTab === 'pend' ? 'on' : ''}" onclick="handoverCenter('pend')"><b style="color:#f59e0b">${L.pend.filter(h => h.status !== 'signed').length}</b><small>بانتظار التوقيع ⏳</small></button></div>
+      <button class="${hoTab === 'in' ? 'on' : ''}" onclick="handoverCenter('in')"><b style="color:#10b981">${L.inL.length}</b><small>عقود إيجار جديدة</small></button>
+      <button class="${hoTab === 'out' ? 'on' : ''}" onclick="handoverCenter('out')"><b style="color:#ef4444">${L.outL.length}</b><small>عقود منتهية (إخلاء)</small></button>
+      <button class="${hoTab === 'pend' ? 'on' : ''}" onclick="handoverCenter('pend')"><b style="color:#f59e0b">${L.pend.filter(h => h.status !== 'signed').length}</b><small>بانتظار التوقيع</small></button></div>
     ${list.join('') || '<div class="tn-mut center" style="padding:30px">لا توجد مهام معلقة في هذا المسار حالياً ✔</div>'}
     <button class="btn sec" style="margin-top:10px" onclick="hoManual()">+ محضر يدوي لعقد آخر</button>
     <p class="tn-mut" style="margin-top:8px">أسعار التلفيات مأخوذة من الإعدادات ← بنود العهدة وأسعارها.</p></div>`;
@@ -65,7 +77,7 @@ function hoForm(cid, mode) {
   }
   const out = mode === 'out', tot = hoTotal();
   $('#app').innerHTML = hdr(out ? 'محضر إخلاء وحصر تلفيات' : 'محضر تسليم شقة (عقد جديد)') + `<div class="wrap tn-x" style="padding-bottom:150px">
-    <div class="tn-mut" style="margin-bottom:10px">${esc(unitLabel(unit(c.unitId)))} • ${esc(c.tenant)} • عقد ${esc(c.no)}</div>
+    ${ejBar(c, unitLabel(unit(c.unitId)))}<div class="tn-mut" style="margin:8px 0 10px">المستأجر: ${esc(c.tenant)}</div>
     ${prev && prev.status === 'disputed' ? `<div class="ho-box" style="border-color:#ef4444"><b class="bad">⚠ اعتراض المستأجر:</b>${(prev.disputes || []).map(d => `<div class="tn-mut">${esc(d.note)} — ${fmtDT(d.at)}</div>`).join('')}<div class="tn-mut">عدّل المحضر ثم أعد إرساله.</div></div>` : ''}
     <div class="ho-box"><div class="ho-sec">1. توثيق العدادات لحظة المحضر</div><div class="tk-g2">
       ${[['elec', '⚡ عداد الكهرباء'], ['water', '💧 عداد المياه']].map(([k, l]) => `<div><input class="tn-in" style="margin-bottom:6px" type="number" inputmode="numeric" placeholder="قراءة ${l.slice(2)}" value="${esc(HO[k] || '')}" onchange="HO.${k}=this.value">
@@ -126,7 +138,7 @@ function hoView(id) {
   const h = (S.handovers || []).find(x => x.id === id); if (!h) return handoverCenter();
   const c = S.contracts.find(x => x.id === h.contractId) || {}, st = HO_ST[h.status] || HO_ST.pending_sign;
   $('#app').innerHTML = hdr(h.mode === 'in' ? 'محضر استلام وحدة سكنية' : 'محضر إخلاء وحصر تلفيات') + `<div class="wrap tn-x" id="hoPrint">
-    <div class="ho-top" style="margin-bottom:10px"><div><b>${esc(unitLabel(unit(h.unitId)))}</b><div class="tn-mut">المستأجر: ${esc(c.tenant || '')} • عقد ${esc(c.no || '')}<br>أعدّه: ${esc(user(h.by).name || '')} • ${fmtDT(h.at)}</div></div><span class="ho-tag ${st[1]}">${st[0]}</span></div>
+    <div class="ho-top" style="margin-bottom:10px"><div><b>${esc(unitLabel(unit(h.unitId)))}</b><div class="tn-mut">المستأجر: ${esc(c.tenant || '')} • ${ejRef(c)}<br>أعدّه: ${esc(user(h.by).name || '')} • ${fmtDT(h.at)}</div></div><span class="ho-tag ${st[1]}">${st[0]}</span></div>
     ${hoBody(h)}
     ${h.status !== 'signed' ? `<button class="btn sec" onclick="HO=null;view(hoForm,'${h.contractId}','${h.mode}')">✎ تعديل المحضر وإعادة الإرسال</button>` : ''}
     <button class="btn" onclick="typeof Android!=='undefined'?Android.printPdf('محضر-${esc(c.no || '')}'):print()">${ic('pdf')} حفظ PDF / طباعة</button></div>`;
@@ -144,14 +156,14 @@ function hoTenantList(c) {
   const L = (S.handovers || []).filter(h => h.contractId === c.id && h.status !== 'draft').sort((a, b) => b.at - a.at);
   if (!L.length) return '';
   return `<section class="tn-card"><div class="tn-title"><span>محاضر الاستلام والإخلاء</span></div>${L.map(h => { const st = h.status === 'signed' ? ['✔ موقع ومعتمد', 'done'] : h.status === 'disputed' ? ['تم الاعتراض', 'out'] : ['بانتظار توقيعك', 'wait'];
-    return `<div class="ho-card" onclick="hoTenant('${h.id}')"><div class="ho-top"><div><b>${h.mode === 'in' ? 'محضر استلام شقة' : 'محضر إخلاء وحصر تلفيات'}</b><div class="tn-mut">${fmtDT(h.sentAt || h.at)}</div></div><span class="ho-tag ${st[1]}">${st[0]}</span></div>${h.mode === 'out' ? `<div class="ho-alert">إجمالي التلفيات: ${money(h.total)}</div>` : ''}</div>`; }).join('')}</section>`;
+    return `<div class="ho-card" onclick="hoTenant('${h.id}')"><div class="ho-top"><div><b>${h.mode === 'in' ? 'محضر استلام وحدة' : 'محضر إخلاء وحصر تلفيات'}</b><div class="tn-mut">${fmtDT(h.sentAt || h.at)}</div></div><span class="ho-tag ${st[1]}">${st[0]}</span></div>${h.mode === 'out' ? `<div class="ho-alert">إجمالي التلفيات: ${money(h.total)}</div>` : ''}</div>`; }).join('')}</section>`;
 }
 window.hoTenant = id => {
   const h = (S.handovers || []).find(x => x.id === id); if (!h) return;
   const can = h.status === 'pending_sign';
   let ov = document.createElement('div'); ov.className = 'tk-ov'; ov.onclick = e => { if (e.target === ov) ov.remove(); };
   ov.innerHTML = `<div class="tk-dr tn-x"><div class="tk-dh"><div class="sp"><div class="tk-dt">${h.mode === 'in' ? 'محضر استلام وحدة سكنية' : 'محضر إخلاء وحصر تلفيات'}</div><div class="tk-ds">${esc(unitLabel(unit(h.unitId)))}</div></div><button class="tn-ib" onclick="this.closest('.tk-ov').remove()">✕</button></div>
-    <div class="tk-body">${hoBody(h)}${h.status === 'disputed' ? '<div class="tn-mut center">أُرسل اعتراضك للإدارة — ستصلك نسخة معدّلة للتوقيع.</div>' : ''}</div>
+    <div class="tk-body">${ejBar(S.contracts.find(x => x.id === h.contractId) || {}, unitLabel(unit(h.unitId)))}<div style="height:10px"></div>${hoBody(h)}${h.status === 'disputed' ? '<div class="tn-mut center">أُرسل اعتراضك للإدارة — ستصلك نسخة معدّلة للتوقيع.</div>' : ''}</div>
     ${can ? `<div class="ho-foot" style="position:static"><label class="tn-check"><input type="checkbox" id="hoAg"><span>أقر بصحة ما ورد في المحضر${h.mode === 'out' ? ` وأوافق على مبلغ التلفيات ${money(h.total)}` : ' وباستلام الوحدة بالحالة الموضحة'}</span></label>
       <canvas class="sig" id="sig" style="height:110px"></canvas><div class="tk-g2"><button class="tn-sec" onclick="sigClear()">مسح التوقيع</button><button class="tn-sec" onclick="hoDispute('${h.id}')">اعتراض على المحضر</button></div>
       <button class="tn-gold" id="hoSg" style="margin-top:8px" onclick="hoSign('${h.id}')">✍️ تأكيد الموافقة والتوقيع الإلكتروني النهائي</button></div>` : ''}</div>`;

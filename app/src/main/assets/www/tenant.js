@@ -43,13 +43,13 @@ async function tenantHome() {
   const cState = !ce ? '—' : cs && now < cs ? `يبدأ بعد ${Math.ceil((cs - now) / D)} يوماً` : left < 0 ? 'منتهي' : `نشط • متبقي ${left} يوماً`;
   const pay = c.nextPay ? `${fmtD(c.nextPay)} ${c.nextPayPaid ? '<span class="ok">(مسدد ✔)</span>' : Date.parse(c.nextPay) < now ? '<span class="bad">(متأخرة)</span>' : '(غير مسددة)'}` : '<span class="tn-mut">لم تُحدد بعد</span>';
   const TB = (k, icon, l) => `<button class="${tnTab === k ? 'on' : ''}" onclick="tnTabGo('${k}')">${icon}${l}</button>`;
-  $('#app').innerHTML = `<div class="tn">
+  $('#app').innerHTML = `${ejStrip(c)}<div class="tn">
   <header class="tn-hdr">
     <div class="tn-brand">${LOGO('tn-logo')}<div><div class="tn-unit">${esc(unitLabel(u).replace(' — ', ' – '))}</div><div class="tn-who">${esc(c.tenant)} • مستأجر</div></div></div>
     <div class="tn-acts"><button class="tn-ib" id="tnSync" onclick="tnSyncNow()" aria-label="مزامنة">${TN_IC.sync}</button><button class="tn-ib" onclick="tnNotifs()" aria-label="الإشعارات">${ic('bell')}${unread ? `<span class="tn-dot">${unread}</span>` : ''}</button><button class="tn-ib" onclick="logout()" aria-label="تسجيل الخروج">${ic('logout')}</button></div>
   </header>
 
-  <div class="tn-sum"><div><small>حالة العقد (#${esc(c.no)})</small><strong class="${left != null && left < 0 ? 'bad' : 'gold'}">${cState}</strong></div><div><small>الدفعة القادمة</small><strong>${pay}</strong></div></div>
+  <div class="tn-sum"><div><small>حالة العقد (${ejNo(c) ? 'إيجار #' + esc(ejNo(c)) : '#' + esc(c.no)})</small><strong class="${left != null && left < 0 ? 'bad' : 'gold'}">${cState}</strong></div><div><small>الدفعة القادمة</small><strong>${pay}</strong></div></div>
 
   ${hoTenantBanner(c)}
   <nav class="tn-tabs">${TB('maint', TN_IC.wrench, 'الصيانة')}${TB('inv', TN_IC.img, 'صور الجرد')}${TB('contract', TN_IC.doc, 'العقد')}</nav>
