@@ -727,3 +727,10 @@ html[data-theme=light] .pf-tc.on,html[data-theme=light] .pf-li.on{border-color:#
 .login .lg-wa{display:inline-flex;align-items:center;margin-inline-start:8px;padding:2px 9px;border-radius:20px;background:rgba(37,211,102,.14);color:#25D366;font-size:11px;font-weight:800;text-decoration:none;vertical-align:middle}
 .login .lg-ver{color:#64748b;font-size:11px;margin-top:6px}
 html[data-theme=light] .login .lg-title{color:#B48A1E}html[data-theme=light] .login .lg-tag{color:#475569}html[data-theme=light] .login .lg-ph{color:#B48A1E}
+/* v3.13.2 ضبط شاشة الدخول */
+.login .blogo{width:108px;height:108px;margin-bottom:4px}
+.login .lg-title{white-space:nowrap;font-size:min(4.4vw,20px);letter-spacing:0;margin:6px 0 4px;line-height:1.5}
+.login .lg-tag{color:#CBD5E1;font-weight:700;font-size:min(3.5vw,14px);margin:0 0 18px}
+html[data-theme=light] .login .lg-tag{color:#0F172A!important}
+.login-lang{margin-bottom:10px}.login-lang .qp{gap:6px}.login-lang .qp>div{padding:2px;border-radius:10px}
+.login-lang .qp button{min-width:28px;height:24px;padding:0 6px;font-size:10px;border-radius:8px}

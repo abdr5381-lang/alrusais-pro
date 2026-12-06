@@ -755,7 +755,7 @@ function applyTheme(t) {
   const bar = eff === 'light' ? '#FFFFFF' : '#070D1C', m = document.querySelector('meta[name=theme-color]'); if (m) m.content = bar;
   try { if (window.Android && Android.setBars) Android.setBars(bar, eff === 'light'); } catch (e) {}
 }
-window.setTheme = t => { applyTheme(t); prefsRefresh(); if (document.querySelector('#drw.open') && window.openDrawer) openDrawer(); const top = typeof stack !== 'undefined' && stack[stack.length - 1]; if (top && top[0] && top[0].name === 'settings') top[0](...top[1]); };
+window.setTheme = t => { applyTheme(t); prefsRefresh(); const ks = Object.keys(THEMES); document.querySelectorAll('.qp-th').forEach(g => g.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', ks[i] === THEME))); if (document.querySelector('#drw.open') && window.openDrawer) openDrawer(); const top = typeof stack !== 'undefined' && stack[stack.length - 1]; if (top && top[0] && top[0].name === 'settings') top[0](...top[1]); };
 window.onSystemTheme = () => { if (THEME === 'auto') applyTheme('auto'); };
 try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', window.onSystemTheme); } catch (e) {}
 document.addEventListener('visibilitychange', () => { if (!document.hidden) window.onSystemTheme(); });
