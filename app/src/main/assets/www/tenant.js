@@ -8,7 +8,7 @@ const TN_MT = {
 };
 const TN_VISIT = ['في أقرب وقت ممكن', 'صباحاً (9 ص – 12 م)', 'ظهراً (12 م – 4 م)', 'مساءً (4 م – 9 م)'];
 const TN_ST = t => t.status === 'closed' ? ['تم الإنجاز ✓', 'ok'] : t.status === 'arrived' ? ['قيد التنفيذ', 'run'] : t.techId ? ['تم تعيين فني', 'run'] : ['قيد المراجعة', ''];
-let tnType = null, tnMedia = null, tnTag = 'all', tnPhotos = [], tnAll = false;
+let tnType = null, tnMedia = [], tnTag = 'all', tnPhotos = [], tnAll = false;
 
 const tnContract = () => S.contracts.find(x => x.id === TENANT.id) || TENANT;
 const tnApproved = c => !!(c.approved || c.signed);
@@ -22,7 +22,7 @@ async function tenantHome() {
   const u = unit(c.unitId), ph = (u && (u.approvedPhotos || u.beforePhotos)) || [];
   tnPhotos = ph.map((id, k) => ({ id, tag: STEPS[k] || 'صورة' })).filter(x => x.id);
   if (!tnType) tnType = tnWarrantyOk(c) ? 'warranty' : 'paid';
-  const seen = await tnSeen(), T = tnTickets(c), unread = T.filter(t => t.status !== 'open' || t.techId).filter(t => seen[t.id] !== (t.status + (t.techId ? 1 : 0))).length;
+  const seen = await tnSeen(), ts = await tkSeenMap(), T = tnTickets(c), unread = T.filter(t => t.status !== 'open' || t.techId).filter(t => seen[t.id] !== (t.status + (t.techId ? 1 : 0))).length + T.reduce((n, t) => n + tkUnread(t, ts), 0);
   const tags = [...new Set(tnPhotos.map(x => x.tag))];
   const appr = tnApproved(c), recv = tnReceived(c), notes = c.receiptNotes || [];
   const mtCard = k => { const m = TN_MT[k], dis = k === 'warranty' && !tnWarrantyOk(c);
@@ -61,13 +61,15 @@ async function tenantHome() {
     <div class="tn-grid">${['warranty', 'emergency', 'paid'].map(mtCard).join('')}</div>
     <div class="tn-hint" id="tnHint">${TN_MT[tnType].hint}</div>
     <textarea id="tnDesc" rows="3" class="tn-in" placeholder="اكتب وصف المشكلة ومكانها داخل الشقة…"></textarea>
-    <label class="tn-up"><input type="file" id="tnFile" accept="image/*,video/*" onchange="tnFile(this)"><span id="tnUpL">${tnMedia ? '✅ ' + esc(tnMedia.name) : '📷 إرفاق صورة أو فيديو للعطل (اختياري)'}</span></label>
+    <div class="tn-media"><label class="tn-mb">📸 تصوير بالكاميرا<input type="file" accept="image/*" capture="environment" hidden onchange="tnFile(this)"></label><label class="tn-mb">🖼️ الاستوديو / فيديو<input type="file" id="tnFile" accept="image/*,video/*" multiple hidden onchange="tnFile(this)"></label></div>
+    <div class="tk-pvs" id="tnPv">${tkPreview(tnMedia, 'tnRm')}</div>
     <select id="tnVisit" class="tn-in">${TN_VISIT.map((v, i) => `<option value="${v}" ${tnType === 'emergency' ? (i === 0 ? 'selected' : '') : (i === 1 ? 'selected' : '')}>الوقت المناسب للزيارة: ${v}</option>`).join('')}</select>
     <button class="tn-gold" id="tnSend" onclick="tnSubmit()">إرسال طلب الصيانة</button>
   </section>
 
-  ${T.length ? `<section class="tn-card"><div class="tn-title"><span>متابعة البلاغات</span>${T.length > 1 ? `<button class="tn-link" onclick="tnAll=!tnAll;tenantHome()">${tnAll ? 'إخفاء' : 'عرض الكل (' + T.length + ')'}</button>` : ''}</div>
-    ${(tnAll ? T : [last]).map(tItem).join('')}</section>` : ''}
+  ${T.length ? `<section><div class="tn-title" style="padding:0 2px"><span>بلاغاتي والمتابعة</span>${T.length > 3 ? `<button class="tn-link" onclick="tnAll=!tnAll;tenantHome()">${tnAll ? 'إخفاء' : 'عرض الكل (' + T.length + ')'}</button>` : ''}</div>
+    <div class="tn-mut" style="margin:-6px 2px 10px">اضغط على البلاغ للرد أو إرفاق صور ومتابعة الفني</div>
+    ${(tnAll ? T : T.slice(0, 3)).map(t => tkCard(t, ts, false)).join('')}</section>` : ''}
   </div>`;
   for (const im of document.querySelectorAll('.tn img[data-ph]')) { photoGet(im.dataset.ph).then(d => { if (d && im.isConnected) im.src = d; }); }
 }
@@ -177,31 +179,22 @@ window.tnNote = () => {
   };
 };
 /* --- بلاغ الصيانة --- */
-window.tnFile = inp => {
-  const f = inp.files && inp.files[0]; tnMedia = null;
-  if (!f) { $('#tnUpL').textContent = '📷 إرفاق صورة أو فيديو للعطل (اختياري)'; return; }
-  const vid = /^video\//.test(f.type);
-  if (vid && f.size > 15 * 1024 * 1024) { inp.value = ''; $('#tnUpL').textContent = '📷 إرفاق صورة أو فيديو للعطل (اختياري)'; return toast('الفيديو كبير — الحد 15 ميجا (حوالي 20 ثانية)', 4000); }
-  tnMedia = { file: f, name: f.name || (vid ? 'فيديو' : 'صورة'), type: vid ? 'video' : 'image' };
-  $('#tnUpL').textContent = (vid ? '🎬 ' : '✅ ') + 'تم إرفاق: ' + tnMedia.name;
+window.tnFile = async inp => {
+  const L = await tkPrepare(inp.files, `بلاغ صيانة — ${unitLabel(unit(tnContract().unitId))}`); inp.value = '';
+  tnMedia = tnMedia.concat(L).slice(0, 4); if (tnMedia.length >= 4 && L.length) toast('الحد 4 مرفقات للبلاغ');
+  $('#tnPv').innerHTML = tkPreview(tnMedia, 'tnRm');
 };
+window.tnRm = i => { tnMedia.splice(i, 1); $('#tnPv').innerHTML = tkPreview(tnMedia, 'tnRm'); };
 window.tnSubmit = async () => {
   const c = tnContract(), desc = $('#tnDesc').value.trim(), visit = $('#tnVisit').value;
   if (!desc) return toast('يرجى كتابة وصف المشكلة أولاً');
   if (tnType === 'warranty' && !tnWarrantyOk(c)) return toast('انتهت فترة ضمان الاستلام — اختر نوعاً آخر');
   const b = $('#tnSend'); b.disabled = true; b.textContent = 'جاري الإرسال…';
   try {
-    const media = [];
-    if (tnMedia) {
-      let d = await new Promise(res => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.onerror = () => res(null); rd.readAsDataURL(tnMedia.file); });
-      if (d && tnMedia.type === 'image') d = await stampImage(d, [`بلاغ صيانة — ${unitLabel(unit(c.unitId))}`, fmtDT(Date.now())]);
-      if (d && tnMedia.type === 'video') d = d.replace(/^data:video\/[^;]+/, m => /mp4|webm|quicktime|3gpp/.test(m) ? m : 'data:video/mp4');
-      if (!d) { toast('تعذّر قراءة الملف'); return; }
-      media.push({ id: await tnUpload(d), type: tnMedia.type });
-    }
+    const media = await tkUploadAll(tnMedia);
     S.tickets.push({ id: uid(), unitId: c.unitId, contractId: c.id, title: desc, mtype: tnType, priority: tnType === 'emergency' ? 'urgent' : 'normal', visit, media, techId: null, status: 'open', createdAt: Date.now(), from: 'tenant' });
     await save(); if (CLOUD) await sync(true);
-    tnMedia = null; tnAll = false;
+    tnMedia = []; tnAll = false;
     toast(tnType === 'emergency' ? 'تم إرسال البلاغ الطارئ — سيتواصل معك الفريق فوراً 🚨' : 'تم إرسال طلب الصيانة ✅', 4000); tenantHome();
   } finally { if (b.isConnected) { b.disabled = false; b.textContent = 'إرسال طلب الصيانة'; } }
 };

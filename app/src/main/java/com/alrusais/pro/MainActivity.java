@@ -42,10 +42,14 @@ import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
+import android.webkit.ValueCallback;
+import android.provider.MediaStore;
+import android.content.ClipData;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.text.TextUtils;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
@@ -72,12 +76,69 @@ public class MainActivity extends AppCompatActivity {
 
     private static final int REQ_PERMS = 100;
     private static final int REQ_CAM = 101;
+    private static final int REQ_FILECAM = 107;
     private static final int REQ_LOC = 102;
     private boolean pendingNativeLoc = false;
     private Location bestLoc = null;
     private boolean locRunning = false;
     private Runnable fusedStop = null;
     private boolean anyMock = false;
+
+    // ===== رفع الملفات من الواجهة: كاميرا مباشرة أو الاستوديو (صور وفيديو، اختيار متعدد) =====
+    private ValueCallback<Uri[]> fileCb = null;
+    private Uri camUri = null;
+    private WebChromeClient.FileChooserParams pendingChooser = null;
+    private final ActivityResultLauncher<Intent> fileLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (fileCb == null) return;
+                Uri[] out = null;
+                Intent d = result.getData();
+                if (result.getResultCode() == RESULT_OK) {
+                    if (d != null && d.getClipData() != null) {
+                        ClipData cd = d.getClipData(); out = new Uri[cd.getItemCount()];
+                        for (int i = 0; i < cd.getItemCount(); i++) out[i] = cd.getItemAt(i).getUri();
+                    } else if (d != null && d.getData() != null) out = new Uri[]{d.getData()};
+                    else if (camUri != null) out = new Uri[]{camUri};
+                }
+                fileCb.onReceiveValue(out); fileCb = null; camUri = null;
+            });
+    private Intent camIntent(boolean video) {
+        try {
+            Intent it = new Intent(video ? MediaStore.ACTION_VIDEO_CAPTURE : MediaStore.ACTION_IMAGE_CAPTURE);
+            File dir = new File(getCacheDir(), "captures"); //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+            File f = new File(dir, "cap_" + System.currentTimeMillis() + (video ? ".mp4" : ".jpg"));
+            camUri = FileProvider.getUriForFile(this, getPackageName() + ".files", f);
+            it.putExtra(MediaStore.EXTRA_OUTPUT, camUri);
+            if (video) { it.putExtra(MediaStore.EXTRA_DURATION_LIMIT, 30); it.putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 0); }
+            it.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            return it;
+        } catch (Exception e) { return null; }
+    }
+    private void openChooser(WebChromeClient.FileChooserParams p) {
+        String acc = TextUtils.join(",", p.getAcceptTypes() == null ? new String[0] : p.getAcceptTypes()).toLowerCase();
+        boolean img = acc.isEmpty() || acc.contains("image"), vid = acc.contains("video");
+        boolean multi = p.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE;
+        try {
+            if (p.isCaptureEnabled() && hasPerm(Manifest.permission.CAMERA)) {
+                Intent c = camIntent(vid && !img);
+                if (c != null) { fileLauncher.launch(c); return; }
+            }
+            Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            if (img && vid) { pick.setType("*/*"); pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"}); }
+            else pick.setType(vid ? "video/*" : img ? "image/*" : "*/*");
+            if (multi) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            Intent ch = Intent.createChooser(pick, "اختر صورة أو فيديو");
+            List<Intent> extra = new ArrayList<>();
+            if (hasPerm(Manifest.permission.CAMERA)) { Intent c = camIntent(false); if (c != null) extra.add(c); }
+            if (!extra.isEmpty()) ch.putExtra(Intent.EXTRA_INITIAL_INTENTS, extra.toArray(new Intent[0]));
+            fileLauncher.launch(ch);
+        } catch (Exception e) {
+            if (fileCb != null) { fileCb.onReceiveValue(null); fileCb = null; }
+            Toast.makeText(this, "تعذّر فتح الكاميرا أو الاستوديو", Toast.LENGTH_SHORT).show();
+        }
+    }
 
     // شاشة كشف الحيوية — النتيجة تُرسل للواجهة
     private final ActivityResultLauncher<Intent> livenessLauncher = registerForActivityResult(
@@ -229,6 +290,18 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                if (!hasPerm(Manifest.permission.CAMERA)) {
+                    // نطلب الكاميرا أولاً ثم نفتح (وإن رُفضت يفتح الاستوديو فقط)
+                    pendingChooser = params;
+                    ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.CAMERA}, REQ_FILECAM);
+                } else openChooser(params);
+                return true;
+            }
+
+            @Override
             public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
                 if (hasPerm(Manifest.permission.ACCESS_FINE_LOCATION)) {
                     callback.invoke(origin, true, true);
@@ -366,6 +439,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_FILECAM && pendingChooser != null) { WebChromeClient.FileChooserParams pc = pendingChooser; pendingChooser = null; openChooser(pc); return; }
         if (pendingWebPermission != null) {
             if (hasPerm(Manifest.permission.CAMERA)) { grantVideo(pendingWebPermission); pendingWebPermission = null; }
             else if (requestCode == REQ_CAM || grantResults.length > 0) { pendingWebPermission.deny(); pendingWebPermission = null; }

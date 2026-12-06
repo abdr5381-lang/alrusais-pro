@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.1 — بوابة المستأجر الجديدة';
+const APP_VERSION = '3.2 — محادثة البلاغات والكاميرا';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -738,10 +738,11 @@ function maintAdmin() {
    <label>الوحدة</label><select id="mu">${S.units.map(u => `<option value="${u.id}">${esc(unitLabel(u))}</option>`).join('')}</select>
    <label>وصف العطل</label><input id="mt"><label>الفني</label><select id="mf">${techs.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>
    <button class="btn" onclick="newTicket()">إرسال للفني</button></div>
-  ${S.tickets.slice().reverse().map(t => ticketCard(t, true)).join('') || '<p class="muted">لا توجد بلاغات</p>'}</div>`;
+  <div id="tkList"></div></div>`;
+  tkAdminList();
 }
 window.maintAdmin = maintAdmin;
-const TST = { open: 'جديد', arrived: 'الفني في الموقع', closed: 'مغلق' };
+const TST = { open: 'جديد', progress: 'قيد التنفيذ', quote: 'بانتظار موافقة السعر', arrived: 'الفني في الموقع', closed: 'مغلق' };
 function ticketCard(t, admin) {
   const MT = { warranty: '🆕 ضمان استلام (مجانية)', emergency: '🚨 طارئة', paid: '💳 مدفوعة' };
   return `<div class="card"${t.priority === 'urgent' && t.status !== 'closed' ? ' style="border-color:#e07070"' : ''}>${t.mtype ? `<div class="muted" style="margin-bottom:4px"><b style="color:${t.mtype === 'emergency' ? '#e07070' : 'var(--gold2)'}">${MT[t.mtype]}</b>${t.visit ? ' · الزيارة: ' + esc(t.visit) : ''}</div>` : ''}<div class="row"><b class="sp">${esc(t.title)}</b><span class="pill ${t.status === 'closed' ? 'st-rented' : t.status === 'arrived' ? 'st-vacant_ready' : 'st-maint'}">${TST[t.status]}</span></div>
@@ -764,7 +765,7 @@ window.newTicket = async () => {
 function techHome() {
   const L = S.tickets.filter(t => t.techId === ME.id && t.status !== 'closed');
   $('#app').innerHTML = hdr('قائمة مهامي اليومية', false) + `<div class="wrap">
-  ${L.map(t => `${ticketCard(t, false)}<div class="card" style="margin-top:-6px">
+  ${L.map(t => `${ticketCard(t, false)}<div class="card" style="margin-top:-6px"><button class="btn sec" onclick="openTicket('${t.id}')">💬 المحادثة مع المستأجر والإدارة (${tkMsgs(t).length})</button>
     ${t.status === 'open' ? `<button class="btn" onclick="arrived('${t.id}')">${ic('pin')} وصلت الموقع</button>` : `
      <label>القطع المستبدلة (إلزامي)</label><input id="pp_${t.id}" placeholder="مثال: خلاط مغسلة + ليّ">
      <button class="btn grn" onclick="closeTicket('${t.id}')">📷 تصوير الإصلاح وإغلاق البلاغ</button>`}</div>`).join('') || '<p class="muted center">لا توجد مهام حالياً 👍</p>'}
