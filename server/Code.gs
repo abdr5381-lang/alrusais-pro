@@ -233,6 +233,45 @@ ACTIONS.tenantLogin = function (req) {
 };
 ACTIONS.tenantLogin.open = true;
 
+/* ===== بوابة المستأجر: اعتماد العقد، استلام الشقة، ملاحظات الاستلام، بلاغات الصيانة ===== */
+var MTYPES = ['warranty', 'emergency', 'paid'], WARRANTY_DAYS = 14;
+function tenantContract_(cur, d) {
+  var now = Date.now(), pid = function (v) { return v ? String(v).slice(0, 80) : null; };
+  // اعتماد العقد إلكترونياً (لا يمكن التراجع عنه)
+  if (d.approved && !cur.approved) { cur.approved = true; cur.approvedAt = now; cur.agreed = true; cur.signature = pid(d.signature) || cur.signature || null; }
+  // اعتماد صور الجرد واستلام الشقة
+  if ((d.received || d.signed) && !cur.received) { cur.received = true; cur.receivedAt = now; cur.receiptSignature = pid(d.receiptSignature || d.signature) || null; cur.signed = true; cur.signedAt = cur.signedAt || now; }
+  // ملاحظات الاستلام: إضافة فقط (حتى 15)
+  var have = (cur.receiptNotes || []).map(function (n) { return n.id; });
+  (d.receiptNotes || []).forEach(function (n) {
+    if (!n || !n.id || have.indexOf(String(n.id)) >= 0 || (cur.receiptNotes || []).length >= 15) return;
+    var t = String(n.text || '').trim().slice(0, 500); if (!t) return;
+    (cur.receiptNotes = cur.receiptNotes || []).push({ id: String(n.id).slice(0, 40), text: t, photo: pid(n.photo), at: now, seen: false });
+  });
+}
+function tenantTicket_(x, s) {
+  if (findRecord_('tickets', x.id)) return { ok: false, error: 'لا يمكن تعديل البلاغ بعد إرساله' };
+  var d = x.data, title = String(d.title || '').trim().slice(0, 500);
+  if (!title) return { ok: false, error: 'اكتب وصف المشكلة' };
+  var mt = MTYPES.indexOf(d.mtype) >= 0 ? d.mtype : 'paid';
+  if (mt === 'warranty') {
+    var c = findRecord_('contracts', s.contractId), st = c && Date.parse(c.start || '');
+    if (!st || Date.now() - st > (WARRANTY_DAYS + 1) * 864e5) return { ok: false, error: 'انتهت فترة ضمان الاستلام (' + WARRANTY_DAYS + ' يوماً من بداية العقد) — اختر صيانة مدفوعة أو طارئة' };
+  }
+  var media = (d.media || []).slice(0, 3).filter(function (m) { return m && m.id; }).map(function (m) { return { id: String(m.id).slice(0, 80), type: m.type === 'video' ? 'video' : 'image' }; });
+  var out = { id: x.id, unitId: s.unitId, contractId: s.contractId, title: title, mtype: mt, priority: mt === 'emergency' ? 'urgent' : 'normal', visit: String(d.visit || '').slice(0, 60), media: media,
+    techId: null, status: 'open', createdAt: Date.now(), from: 'tenant' };
+  if (mt === 'emergency') try { emergencyMail_(out); } catch (e) {}
+  return { ok: true, data: out };
+}
+function emergencyMail_(t) {
+  var to = allOf_('users').filter(function (u) { return !u.disabled && (u.role === 'admin' || u.keyMaster) && /@/.test(String(u.email || '')); }).map(function (u) { return String(u.email).trim(); });
+  if (!to.length) return;
+  var u = findRecord_('units', t.unitId) || {}, b = findRecord_('buildings', u.bId) || {}, c = findRecord_('contracts', t.contractId) || {};
+  MailApp.sendEmail({ to: to.join(','), subject: '🚨 بلاغ صيانة طارئ — ' + (b.name || '') + ' شقة ' + (u.no || ''),
+    htmlBody: '<div dir="rtl" style="font-family:Tahoma"><h3 style="color:#b42318">بلاغ صيانة طارئ</h3><p><b>' + (b.name || '') + ' — شقة ' + (u.no || '') + '</b><br>المستأجر: ' + (c.tenant || '') + ' — ' + (c.phone || '') + '</p><p>' + String(t.title).replace(/[<>&]/g, '') + '</p><p>الوقت المناسب: ' + String(t.visit || '').replace(/[<>&]/g, '') + '</p></div>' });
+}
+
 ACTIONS.pull = function (req, s) {
   var since = Number(req.since) || 0, rows = readRecords_().rows, now = Date.now();
   var changed = rows.filter(function (r) { return r.updatedAt > since; });
@@ -292,10 +331,13 @@ ACTIONS.push = function (req, s) {
     list.forEach(function (x) {
       var ok = false;
       if (s.kind === 'tenant') {
-        if (x.type === 'tickets' && !x.deleted && x.data && x.data.unitId === s.unitId && x.data.from === 'tenant') ok = true;
+        if (x.type === 'tickets' && !x.deleted && x.data && x.data.unitId === s.unitId && x.data.from === 'tenant') {
+          var tk = tenantTicket_(x, s);
+          if (tk.ok) { x.data = tk.data; ok = true; } else x.reason = tk.error;
+        }
         if (x.type === 'contracts' && x.id === s.contractId && !x.deleted && x.data) {
           var cur = findRecord_('contracts', x.id);
-          if (cur) { cur.signed = !!x.data.signed; cur.signedAt = x.data.signedAt || null; cur.signature = x.data.signature || null; x.data = cur; ok = true; }
+          if (cur) { tenantContract_(cur, x.data); x.data = cur; ok = true; }
         }
       } else if (x.type === 'attRequests') {
         var rq = attRequestCheck_(x, s);
@@ -696,12 +738,14 @@ ACTIONS.resetDevice = function (req, s) {
 
 ACTIONS.upPhoto = function (req, s) {
   var id = String(req.id || ''), data = String(req.data || '');
-  var m = data.match(/^data:(image\/[a-z]+);base64,(.+)$/);
+  var m = data.match(/^data:(image\/[a-z]+|video\/(?:mp4|webm|quicktime|3gpp));base64,(.+)$/);
   if (!id || !m) return { ok: false, error: 'صورة غير صالحة' };
+  if (m[2].length > 20 * 1024 * 1024) return { ok: false, error: 'الملف كبير جداً (الحد 15 ميجا)' };
   return locked_(function () {
     var sh = sheet_('photos'), v = sh.getDataRange().getValues();
     for (var i = 1; i < v.length; i++) if (String(v[i][0]) === id) return { ok: true, existed: true };
-    var blob = Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], id + (m[1] === 'image/png' ? '.png' : '.jpg'));
+    var ext = { 'image/png': '.png', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov', 'video/3gpp': '.3gp' }[m[1]] || '.jpg';
+    var blob = Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], id + ext);
     var f = photosFolder_().createFile(blob);
     sh.appendRow([id, f.getId(), Date.now()]);
     return { ok: true };

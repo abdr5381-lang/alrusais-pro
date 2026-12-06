@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.0.1 — موقع أسرع وخريطة أوضح';
+const APP_VERSION = '3.1 — بوابة المستأجر الجديدة';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -467,6 +467,8 @@ window.tenantLogin = () => {
 /* ================= الإشعارات الذكية ================= */
 function notifications() {
   const out = [], now = Date.now(), D = 864e5;
+  S.contracts.forEach(c => (c.receiptNotes || []).forEach(n => out.push({ k: 'rn' + n.id, t: 'ملاحظة استلام من المستأجر', b: `${unitLabel(unit(c.unitId))} — ${c.tenant}: ${n.text.slice(0, 60)}` })));
+  S.tickets.filter(t => t.priority === 'urgent' && t.status !== 'closed').forEach(t => out.push({ k: 'ur' + t.id, t: '🚨 بلاغ صيانة طارئ', b: `${unitLabel(unit(t.unitId))} — ${t.title.slice(0, 60)}` }));
   S.contracts.forEach(c => { const left = (new Date(c.end) - now) / D; if (left <= 30) out.push({ k: 'c' + c.id + c.end, t: left < 0 ? 'عقد منتهي' : 'عقد ينتهي قريباً', b: `${unitLabel(unit(c.unitId))} — ${c.tenant} — ينتهي ${fmtD(c.end)}` }); });
   S.units.filter(u => u.status === 'vacant_check').forEach(u => { if (!u.lastCheck || now - u.lastCheck > 7 * D) out.push({ k: 'u' + u.id + (u.lastCheck || 0), t: 'تأخر مطابقة شقة شاغرة', b: unitLabel(u) }); });
   S.tickets.filter(t => t.status === 'closed' && now - t.closedAt < 7 * D).forEach(t => out.push({ k: 't' + t.id, t: 'اكتملت أعمال صيانة', b: `${unitLabel(unit(t.unitId))} — ${t.title}` }));
@@ -741,8 +743,10 @@ function maintAdmin() {
 window.maintAdmin = maintAdmin;
 const TST = { open: 'جديد', arrived: 'الفني في الموقع', closed: 'مغلق' };
 function ticketCard(t, admin) {
-  return `<div class="card"><div class="row"><b class="sp">${esc(t.title)}</b><span class="pill ${t.status === 'closed' ? 'st-rented' : t.status === 'arrived' ? 'st-vacant_ready' : 'st-maint'}">${TST[t.status]}</span></div>
+  const MT = { warranty: '🆕 ضمان استلام (مجانية)', emergency: '🚨 طارئة', paid: '💳 مدفوعة' };
+  return `<div class="card"${t.priority === 'urgent' && t.status !== 'closed' ? ' style="border-color:#e07070"' : ''}>${t.mtype ? `<div class="muted" style="margin-bottom:4px"><b style="color:${t.mtype === 'emergency' ? '#e07070' : 'var(--gold2)'}">${MT[t.mtype]}</b>${t.visit ? ' · الزيارة: ' + esc(t.visit) : ''}</div>` : ''}<div class="row"><b class="sp">${esc(t.title)}</b><span class="pill ${t.status === 'closed' ? 'st-rented' : t.status === 'arrived' ? 'st-vacant_ready' : 'st-maint'}">${TST[t.status]}</span></div>
   <div class="muted">${esc(unitLabel(unit(t.unitId)))} · ${fmtDT(t.createdAt)}${t.from === 'tenant' ? ' · من المستأجر' : ''}${admin ? ` · ${esc(user(t.techId).name)}` : ''}</div>
+  ${(t.media || []).length ? `<div class="row" style="gap:6px;margin-top:6px">${t.media.map(m => `<button class="btn sm sec" style="width:auto;margin:0" onclick="showMedia('${esc(m.id)}','${m.type}')">${m.type === 'video' ? '🎬 فيديو العطل' : '📷 صورة العطل'}</button>`).join('')}</div>` : ''}
   ${t.arrivedAt ? `<div class="muted">الوصول: ${fmtDT(t.arrivedAt)}${t.arrivedGps ? ` (${t.arrivedGps.lat.toFixed(5)}, ${t.arrivedGps.lng.toFixed(5)})` : ''}</div>` : ''}
   ${t.status === 'closed' ? `<div class="muted">أغلق: ${fmtDT(t.closedAt)} · القطع: ${esc(t.parts)}</div>${admin ? `<button class="btn sm sec" style="margin-top:6px" onclick="showPhoto('${t.photo}')">صورة الإصلاح</button>` : ''}` : ''}
   ${admin && S.users.filter(u => u.role === 'tech').length && t.status === 'open' && !t.techId ? `<select onchange="assign('${t.id}',this.value)"><option>تعيين فني…</option>${S.users.filter(u => u.role === 'tech').map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>` : ''}
@@ -798,18 +802,6 @@ window.shareUnit = id => {
   const txt = `🏢 شقة للإيجار — شركة منصور عبدالمحسن الرصيص العقارية\n${b.name} — حي ${b.district}\nشقة رقم ${u.no} (${u.type})\nالإيجار السنوي: ${money(u.rent)}\nجاهزة للسكن ومطابقة حديثاً ✅\n📍 الموقع: https://maps.google.com/?q=${b.lat},${b.lng}`;
   if (A) A.shareWhatsApp(txt); else location.href = 'https://wa.me/?text=' + encodeURIComponent(txt);
 };
-async function tenantHome() {
-  const c = TENANT, u = unit(c.unitId), ph = u && (u.approvedPhotos || u.beforePhotos);
-  $('#app').innerHTML = hdr(unitLabel(u), false) + `<div class="wrap">
-  <div class="card"><b>عقد رقم ${esc(c.no)}</b><div class="muted">من ${fmtD(c.start)} إلى ${fmtD(c.end)}</div></div>
-  <h3>صور شقتك المعتمدة لحظة الجرد</h3><div class="steps" id="tph">${ph ? '' : '<p class="muted">لم تُعتمد صور بعد</p>'}</div>
-  <h3>إقرار الاستلام الإلكتروني</h3>
-  ${c.signed ? `<div class="card ok">✅ تم التوقيع بتاريخ ${fmtDT(c.signedAt)}</div>` : ph ? `<div class="card"><p>أقر أنا ${esc(c.tenant)} باستلام الشقة بالحالة الموضحة في الصور أعلاه.</p><canvas class="sig" id="sig"></canvas><div class="row"><button class="btn sm sec" onclick="sigClear()">مسح</button><span class="sp"></span></div><button class="btn" onclick="tenantSign()">توقيع واستلام</button></div>` : '<p class="muted">سيتاح التوقيع بعد اعتماد الجرد</p>'}
-  <h3>رفع بلاغ صيانة</h3><div class="card"><input id="tt" placeholder="وصف المشكلة"><button class="btn" onclick="tenantTicket()">إرسال البلاغ</button></div>
-  ${S.tickets.filter(t => t.unitId === c.unitId && t.from === 'tenant').reverse().map(t => ticketCard(t, false)).join('')}</div>`;
-  if (ph) for (let k = 0; k < ph.length; k++) { const d = await photoGet(ph[k]); $('#tph').insertAdjacentHTML('beforeend', `<div class="step" onclick="showPhoto('${ph[k]}')"><img src="${d || ''}"><span class="lb">${STEPS[k]}</span></div>`); }
-  const cv = $('#sig'); if (cv) sigInit(cv);
-}
 let sigCtx, sigDirty = false;
 function sigInit(cv) {
   cv.width = cv.clientWidth; cv.height = cv.clientHeight; sigCtx = cv.getContext('2d'); sigCtx.lineWidth = 2.5; sigCtx.lineCap = 'round'; sigDirty = false;
@@ -820,18 +812,6 @@ function sigInit(cv) {
   cv.addEventListener('mousedown', st); cv.addEventListener('mousemove', mv); cv.addEventListener('mouseup', () => on = false);
 }
 window.sigClear = () => { const cv = $('#sig'); sigCtx.clearRect(0, 0, cv.width, cv.height); sigDirty = false; };
-window.tenantSign = async () => {
-  if (!sigDirty) return toast('وقّع في المربع أولاً');
-  const c = S.contracts.find(x => x.id === TENANT.id); c.signed = true; c.signedAt = Date.now(); c.signature = await storePhoto({ data: $('#sig').toDataURL('image/png') });
-  TENANT = c; await save(); toast('تم توقيع إقرار الاستلام'); tenantHome();
-};
-window.tenantTicket = async () => {
-  const t = $('#tt').value.trim(); if (!t) return toast('اكتب وصف المشكلة');
-  const tech = S.users.find(u => u.role === 'tech');
-  S.tickets.push({ id: uid(), unitId: TENANT.unitId, title: t, techId: null, status: 'open', createdAt: Date.now(), from: 'tenant' });
-  await save(); toast('تم رفع البلاغ — سيتواصل معك فريق الصيانة'); tenantHome();
-};
-
 /* ================= الإعدادات (المدير فقط) ================= */
 function settings(tab = 'b') {
   if (ME.role !== 'admin') return;
@@ -842,7 +822,7 @@ function settings(tab = 'b') {
      <div class="row" style="margin-top:6px"><button class="btn sm" onclick="pickBuilding('${b.id}')">${ic('pin')} تحديد على الخريطة</button><a class="btn sm sec" style="text-decoration:none" href="${gmapsUrl(b.lat, b.lng)}" target="_blank">جوجل</a><button class="btn sm sec" onclick="editB('${b.id}')">تعديل</button><button class="btn sm sec" onclick="addUnits('${b.id}')">+ وحدات</button><button class="btn sm red" onclick="delB('${b.id}')">حذف</button></div></div>`).join('') +
     `<button class="btn" onclick="editB()">+ إضافة عمارة</button>`;
   if (tab === 'u') body = `<div class="units">${S.units.map(u => `<button class="u st-${u.status}" onclick="editU('${u.id}')">${esc(u.no)}<small>${esc(bld(u.bId).name.slice(0, 12))}</small></button>`).join('')}</div>`;
-  if (tab === 'c') body = `<button class="btn" onclick="editC()">+ إدخال عقد جديد</button>` + S.contracts.map(c => `<div class="card" onclick="editC('${c.id}')"><b>عقد ${esc(c.no)} — ${esc(c.tenant)}</b><div class="muted">${esc(unitLabel(unit(c.unitId)))} · ينتهي ${fmtD(c.end)} · ${c.signed ? 'موقّع ✅' : 'غير موقّع'}</div></div>`).join('');
+  if (tab === 'c') body = `<button class="btn" onclick="editC()">+ إدخال عقد جديد</button>` + S.contracts.map(c => `<div class="card" onclick="editC('${c.id}')"><b>عقد ${esc(c.no)} — ${esc(c.tenant)}</b><div class="muted">${esc(unitLabel(unit(c.unitId)))} · ينتهي ${fmtD(c.end)} · ${c.approved || c.signed ? 'العقد معتمد ✅' : 'العقد غير معتمد'} · ${c.received || c.signed ? 'تم الاستلام ✅' : 'لم يُستلم'}${(c.receiptNotes || []).length ? ` · <span style="color:#e0a040">📝 ${c.receiptNotes.length} ملاحظة استلام</span>` : ''}</div></div>`).join('');
   if (tab === 's') body = (CLOUD ? `<div class="card" id="srvcard"><b>🖥 الخادم</b><div class="muted" id="srvinfo">اضغط «فحص» لمعرفة الإصدار</div><div class="row" style="gap:8px;margin-top:8px"><button class="btn sm sec sp" onclick="serverCheck()">فحص التحديثات</button><button class="btn sm sp" onclick="serverUpdate()">تحديث الخادم</button></div></div>` : '') + `<div class="row" style="margin-bottom:8px"><span class="muted sp">صلاحية الخزنة: ${S.users.filter(u => u.vault).length} من ${S.vaultLimit || 3}</span><button class="btn sm sec" onclick="setVaultLimit()">تغيير الحد</button></div>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.attManager ? ' · 📋 مسؤول الحضور' : ''}${u.payroll ? ' · 💰 الرواتب' : ''}${(u.approvals || []).length ? ' · ✅ معتمد طلبات' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
   if (tab === 'p') body = `<div class="card"><table>${S.custody.map((n, i) => `<tr><td>${esc(n)}</td><td style="width:110px"><input type="number" value="${S.prices[n] || 0}" onchange="S.prices['${n.replace(/'/g, '')}']=+this.value;save()"></td></tr>`).join('')}</table></div>
     <div class="row"><input id="newc" placeholder="بند عهدة جديد"><button class="btn sm" onclick="addCustody()">إضافة</button></div>`;
@@ -864,7 +844,7 @@ window.editB = id => { const b = id ? bld(id) : {}; form(id ? 'تعديل عما
 window.addUnits = id => form('إضافة وحدات', [{ k: 'from', l: 'من رقم', v: 1, t: 'number' }, { k: 'to', l: 'إلى رقم', v: 10, t: 'number' }, { k: 'type', l: 'النوع', v: 'سكني', opts: [['سكني', 'سكني'], ['تجاري', 'تجاري']] }],
   o => { for (let n = o.from; n <= o.to; n++) S.units.push({ id: uid(), bId: id, no: String(n), type: o.type, status: 'vacant_check', value: 0, rent: 0, lastCheck: null }); toast(`تمت إضافة ${o.to - o.from + 1} وحدة`); });
 window.editU = id => { const u = unit(id); form('وحدة ' + u.no, [{ k: 'no', l: 'رقم الشقة', v: u.no }, { k: 'type', l: 'النوع', v: u.type, opts: [['سكني', 'سكني'], ['تجاري', 'تجاري']] }, { k: 'status', l: 'الحالة', v: u.status, opts: Object.entries(STATUS) }, { k: 'value', l: 'القيمة التقديرية', v: u.value, t: 'number' }, { k: 'rent', l: 'الإيجار السنوي', v: u.rent, t: 'number' }], o => { Object.assign(u, o); }, `<button class="btn red" onclick="delU('${id}')">حذف هذه الوحدة</button>`); };
-window.editC = id => { const c = id ? S.contracts.find(x => x.id === id) : {}; form(id ? 'تعديل عقد' : 'عقد جديد', [{ k: 'no', l: 'رقم العقد', v: c.no }, { k: 'unitId', l: 'الوحدة', v: c.unitId, opts: S.units.map(u => [u.id, unitLabel(u)]) }, { k: 'tenant', l: 'اسم المستأجر', v: c.tenant }, { k: 'phone', l: 'جوال المستأجر', v: c.phone }, { k: 'start', l: 'بداية العقد', v: c.start, t: 'date' }, { k: 'end', l: 'نهاية العقد', v: c.end, t: 'date' }, { k: 'deposit', l: 'مبلغ التأمين', v: c.deposit || 0, t: 'number' }],
+window.editC = id => { const c = id ? S.contracts.find(x => x.id === id) : {}; form(id ? 'تعديل عقد' : 'عقد جديد', [{ k: 'no', l: 'رقم العقد', v: c.no }, { k: 'unitId', l: 'الوحدة', v: c.unitId, opts: S.units.map(u => [u.id, unitLabel(u)]) }, { k: 'tenant', l: 'اسم المستأجر', v: c.tenant }, { k: 'phone', l: 'جوال المستأجر', v: c.phone }, { k: 'start', l: 'بداية العقد', v: c.start, t: 'date' }, { k: 'end', l: 'نهاية العقد', v: c.end, t: 'date' }, { k: 'deposit', l: 'مبلغ التأمين', v: c.deposit || 0, t: 'number' }, { k: 'fileUrl', l: 'رابط ملف العقد (منصة إيجار / PDF) — اختياري', v: c.fileUrl || '' }],
   o => { if (!o.no || !o.tenant || !o.phone || !o.end) { toast('أكمل البيانات'); return false; } if (id) Object.assign(c, o); else { S.contracts.push({ id: uid(), signed: false, ...o }); const u = unit(o.unitId); if (u) u.status = 'rented'; } }); };
 window.editUser = id => { if (!ME.keyMaster) return toast('إدارة المستخدمين والرموز للمهندس عبدالرؤوف فقط'); const u = id ? user(id) : {};
   if (CLOUD) return editUserCloud(id, u);
