@@ -204,3 +204,16 @@ function auRender() {
     ${L.length > 300 ? `<p class="tn-mut" style="text-align:center">يُعرض أحدث 300 من ${L.length} — استخدم البحث للتضييق</p>` : ''}`;
 }
 window.auRender = auRender;
+
+/* --- نظام التصميم الموحد: إبراز التبويب النشط داخل الشريط الأفقي تلقائياً --- */
+(() => {
+  let t = null;
+  const fix = () => document.querySelectorAll('.tabs,.ct-tabs,.tn-tabs').forEach(bar => {
+    const on = bar.querySelector('.btn:not(.sec),.on'); if (!on || bar.scrollWidth <= bar.clientWidth + 2) return;
+    const r = on.getBoundingClientRect(), br = bar.getBoundingClientRect();
+    if (r.left < br.left || r.right > br.right) bar.scrollLeft += (r.left + r.width / 2) - (br.left + br.width / 2);
+  });
+  const go = () => { clearTimeout(t); t = setTimeout(fix, 30); };
+  const start = () => { const app = document.getElementById('app'); if (app) new MutationObserver(go).observe(app, { childList: true }); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();

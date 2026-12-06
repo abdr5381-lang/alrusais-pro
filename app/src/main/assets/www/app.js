@@ -9,7 +9,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const fmtDT = d => { d = new Date(d); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
 const fmtD = d => d ? fmtDT(d).slice(0, 10) : '—';
 const money = n => (Math.round(n || 0)).toLocaleString('ar-SA') + ' ر.س';
-function toast(m, ms) { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', ms || 2600); }
+function toast(m, ms) { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(t._h); t.classList.remove('in'); void t.offsetWidth; t.classList.add('in'); t._h = setTimeout(() => t.style.display = 'none', ms || 2000); }
 window.toast = toast;
 
 /* ================= التخزين ================= */
@@ -30,7 +30,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.10 — صور الموظفين وسجل الرقابة';
+const APP_VERSION = '3.11 — نظام التصميم الموحد';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -288,12 +288,11 @@ const unit = id => S.units.find(u => u.id === id);
 const unitLabel = u => u ? `${bld(u.bId).name} — ${/^\d/.test(String(u.no)) ? 'شقة ' : ''}${u.no}` : '—';
 
 function hdr(title, back = true) {
-  const n = notifications().filter(x => !S.notifRead.includes(x.k)).length;
-  const who = ME ? `${esc(ME.name)}<small> · ${esc(ME.title || ROLES[ME.role])}</small>` : TENANT ? `${esc(TENANT.tenant)}<small> · مستأجر</small>` : '';
-  return `<div class="hdr">${back && stack.length > 1 ? `<button class="ib" onclick="appBack()">${ic('back')}</button>` : LOGO('hlogo')}
-    <div class="who"><b>${esc(title || 'شركة منصور عبدالمحسن الرصيص العقارية')}</b><small>${who}</small></div>
-    ${ME && !['tech', 'marketing'].includes(ME.role) ? `<button class="ib" id="sync" onclick="syncNow()"></button><button class="ib" onclick="showNotifs()">${ic('bell')}${n ? `<span class="badge">${n}</span>` : ''}</button>` : ''}
-    <button class="ib" onclick="logout()">${ic('logout')}</button></div>${ME && ME.role === 'admin' && can('settings') ? `<div class="hdr2"><button class="tb" onclick="openSettings('b')">${ic('settings')} الإعدادات</button>${ME.keyMaster ? `<button class="tb" onclick="openSettings('s')">${ic('users')} المستخدمون</button>` : ''}</div>` : ''}`;
+  const n = notifications().filter(x => !S.notifRead.includes(x.k)).length, staff = typeof isStaffUI === 'function' && isStaffUI();
+  const lead = back && stack.length > 1 ? `<button class="ib gh" onclick="appBack()" aria-label="رجوع">${ic('back')}</button>` : staff ? `<button class="ib gh" onclick="openDrawer()" aria-label="القائمة">${HI.menu}</button>` : LOGO('hlogo');
+  return `<div class="hdr"><div class="hdr-r">${lead}<b class="hdr-t">${esc(title || 'شركة منصور عبدالمحسن الرصيص العقارية')}</b></div>
+    <div class="hdr-l">${ME && !['tech', 'marketing'].includes(ME.role) ? `<button class="ib gh hsync" id="sync" onclick="syncNow()" aria-label="المزامنة"></button><button class="ib gh" onclick="showNotifs()" aria-label="التنبيهات">${HI.bell}${n ? `<span class="badge">${n > 9 ? '9+' : n}</span>` : ''}</button>` : ''}
+    ${staff ? '' : `<button class="ib gh" onclick="logout()" aria-label="خروج">${ic('logout')}</button>`}</div></div>`;
 }
 function renderHeaderSync() {
   try { renderBnav(); } catch (e) {}
@@ -302,6 +301,7 @@ function renderHeaderSync() {
   if (!navigator.onLine) b.innerHTML = `${ic('offline')}<small>${n}</small>`;
   else if (syncing) b.innerHTML = `${ic('cloud')}<small>…</small>`;
   else b.innerHTML = n ? `${ic('cloud')}<small>${n}</small>` : ic('cloudOk');
+  b.classList.toggle('idle', navigator.onLine && !syncing && !n); // يختفي مؤشر المزامنة حين يكون كل شيء مرفوعاً
 }
 window.syncNow = async () => {
   if (!CLOUD || !SESSION) return toast('البيانات محفوظة على الجهاز');

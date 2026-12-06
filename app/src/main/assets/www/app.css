@@ -424,3 +424,46 @@ img.dr-av{border:2px solid #d4af37;padding:0}
 .au-a{width:38px;height:38px;border-radius:12px;background:rgba(255,255,255,.06);color:#f3d778;font-weight:800;font-size:12px;display:grid;place-items:center}
 .au-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px}.au-h span{font-size:11px;font-weight:800}.au-t{color:#94a3b8!important;background:rgba(255,255,255,.06);padding:1px 7px;border-radius:10px}
 .au-s{font-size:12px;margin-top:3px}.au-c{font-size:10.5px;color:#94a3b8;margin-top:4px;line-height:1.6;word-break:break-word}.au-c b{color:#cbd5e1}.au-d{font-size:10px;color:#64748b;margin-top:4px;direction:ltr;text-align:right}
+/* ================= v3.11 نظام التصميم الموحد (Unified Design System) ================= */
+:root{--navy:#070D1C;--navy2:#0F1930;--navy3:#14213f;--gold:#D4AF37;--gold2:#f3d778;--line:rgba(255,255,255,.08);--card:#0F1930;--bd:rgba(255,255,255,.08);--g:#D4AF37;--gl:#f3d778}
+html,body{background:#070D1C}
+#app{background:radial-gradient(circle at 50% -10%,#13224a 0%,#070D1C 50%) fixed;font-family:Tajawal,"Noto Kufi Arabic",Tahoma,sans-serif}
+/* الترويسة الداخلية: 56px — رجوع/قائمة + العنوان يميناً، والتنبيهات يساراً */
+.hdr{height:calc(56px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 10px 0;gap:8px;justify-content:space-between;background:rgba(7,13,28,.9);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(255,255,255,.08);z-index:30}
+.hdr-r{display:flex;align-items:center;gap:8px;min-width:0;flex:1}.hdr-l{display:flex;align-items:center;gap:6px;flex:none}
+.hdr-t{font-size:15.5px;font-weight:800;color:#f1f5f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hdr .hlogo{width:34px;height:34px;border-radius:10px;object-fit:contain}
+.ib.gh{width:40px;height:40px;min-width:40px;padding:0;border-radius:12px;background:#0F1930;border:1px solid rgba(255,255,255,.08);color:#f3d778;display:inline-grid;place-items:center}
+.ib.gh svg{width:19px;height:19px}.ib.gh .badge{position:absolute;top:-4px;left:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#ef4444;color:#fff;font-size:9.5px;font-weight:800;display:grid;place-items:center;border:2px solid #070D1C}
+.hsync{color:#94a3b8!important;position:relative}.hsync small{position:absolute;bottom:1px;font-size:9px}.hsync.idle,.hm-sync.idle{display:none!important}
+.hdr2{display:none!important}
+/* عنوان القسم داخل الصفحة: سطر وصفي خفيف بدل كتلة مكررة */
+.ho-head .tn-logo{display:none}.ho-head>div:first-child:empty,.ho-head>div:first-child:has(>.tn-logo:only-child){display:none}
+.ho-head{margin:2px 2px 12px}.ho-head b{font-size:13.5px;color:#f3d778}.ho-head small{display:block;font-size:11px;color:#94a3b8;margin-top:2px}
+/* التبويبات: شريط أفقي واحد قابل للتمرير */
+.tabs,.ct-tabs,.tn-tabs{display:flex!important;flex-wrap:nowrap!important;gap:7px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:2px 0 4px;margin:0 0 14px;background:none;border:0;grid-template-columns:none!important;scroll-behavior:smooth}
+.tabs::-webkit-scrollbar,.ct-tabs::-webkit-scrollbar,.tn-tabs::-webkit-scrollbar,.au-f::-webkit-scrollbar{display:none}
+.tabs .btn,.tabs button,.ct-tabs button,.tn-tabs button{flex:0 0 auto!important;width:auto!important;height:38px;min-height:38px;margin:0!important;padding:0 15px!important;border-radius:19px!important;white-space:nowrap;font-size:12.5px!important;font-weight:700;background:#0F1930!important;color:#cbd5e1!important;border:1px solid rgba(255,255,255,.08)!important;box-shadow:none!important;display:inline-flex;align-items:center;gap:5px}
+.tabs .btn:not(.sec),.ct-tabs button.on,.tn-tabs button.on{background:#D4AF37!important;color:#070D1C!important;border-color:#D4AF37!important}
+/* البطاقات: نمط هندسي واحد */
+.card,.ho-card,.ho-box,.ct-card,.rb-card,.tk-card,.au-it,.fr-card,.tn-card{background:#0F1930!important;border:1px solid rgba(255,255,255,.08)!important;border-radius:14px!important;padding:14px!important;margin-bottom:10px;color:#f1f5f9;box-shadow:none}
+.card b,.ct-card b,.rb-card b{color:#f1f5f9}.muted,.tn-mut{color:#94a3b8}
+.ho-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:nowrap;margin-bottom:6px}.ho-top>.sp,.ho-top>div:not([class]){min-width:0}
+.ho-top b{font-size:14px;overflow:hidden;text-overflow:ellipsis}.ho-top>span:last-child,.rb-badge,.pill{flex:none;white-space:nowrap}
+.ct-acts{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.07)}.ct-acts::-webkit-scrollbar{display:none}
+.ct-acts button{flex:1 0 auto;min-height:34px;white-space:nowrap;border-radius:10px;background:#0b1429;border-color:rgba(255,255,255,.08);padding:0 10px}
+.card .row{flex-wrap:nowrap}.card .row .btn.sm{white-space:nowrap}
+/* الأزرار */
+.btn{min-height:44px;border-radius:12px;font-weight:800;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 16px}
+.btn:not(.sec):not(.red):not(.grn){background:linear-gradient(135deg,#f3d778,#D4AF37);color:#070D1C}
+.btn.sec{background:#0F1930;color:#e2e8f0;border:1px solid rgba(255,255,255,.1)}
+.btn.sm{min-height:34px;padding:0 12px;border-radius:10px;font-size:12.5px}
+.tn-gold{min-height:44px;border-radius:12px}
+input,select,textarea,.tn-in{background:#0b1429;border:1px solid rgba(255,255,255,.1);border-radius:12px;min-height:44px}textarea{min-height:80px}
+input:focus,select:focus,textarea:focus,.tn-in:focus{outline:none;border-color:#D4AF37}
+.units .u{border-radius:12px}
+/* التنبيه العائم: شريط نحيف أسفل الترويسة لمدة ثانيتين */
+#toast,body.has-bnav #toast{top:calc(env(safe-area-inset-top) + 64px);bottom:auto;left:50%;transform:translateX(-50%);max-width:min(92vw,460px);width:max-content;padding:9px 18px;border-radius:999px;background:rgba(15,25,48,.97);color:#f1f5f9;border:1px solid rgba(212,175,55,.55);box-shadow:0 8px 24px rgba(0,0,0,.45);font-size:13px;font-weight:700;line-height:1.45;z-index:500;pointer-events:none;text-align:center;font-family:Tajawal,Tahoma,sans-serif}
+#toast.in{animation:toastIn .22s ease-out}@keyframes toastIn{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
+.kpi{background:#0F1930!important;border:1px solid rgba(255,255,255,.08)!important;border-radius:14px!important;padding:14px!important}.kpi::after{display:none!important}
+.kpis{gap:10px}
