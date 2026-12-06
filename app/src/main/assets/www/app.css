@@ -734,3 +734,13 @@ html[data-theme=light] .login .lg-title{color:#B48A1E}html[data-theme=light] .lo
 html[data-theme=light] .login .lg-tag{color:#0F172A!important}
 .login-lang{margin-bottom:10px}.login-lang .qp{gap:6px}.login-lang .qp>div{padding:2px;border-radius:10px}
 .login-lang .qp button{min-width:28px;height:24px;padding:0 6px;font-size:10px;border-radius:8px}
+/* ===== v3.14 الشعار الموحد (BrandLogo) ===== */
+html .brand-logo{object-fit:contain!important;flex:none;display:block}
+html .brand-logo.bl-login{width:115px!important;height:115px!important;margin:0 auto 12px!important;padding:0!important;background:none!important;border:0!important;filter:drop-shadow(0 8px 22px rgba(212,175,55,.28))!important}
+html .brand-logo.bl-header{width:40px!important;height:40px!important;border-radius:10px!important;background:linear-gradient(145deg,#0e1a36,#070d1c)!important;border:1.5px solid rgba(212,175,55,.55)!important;padding:4px!important;box-shadow:0 4px 12px rgba(0,0,0,.3)!important;filter:none!important}
+html .brand-logo.bl-doc{width:56px!important;height:56px!important;border-radius:12px!important;background:#080f20!important;border:1.5px solid #d4af37!important;padding:5px!important}
+html[data-theme=light] .brand-logo.bl-header{box-shadow:0 2px 8px rgba(15,23,42,.15)!important}
+.dr-brand{display:flex;align-items:center;gap:9px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.07)}.dr-brand b{font-size:12px;font-weight:800;color:#f3d778;line-height:1.4}
+html[data-theme=light] .dr-brand b{color:#B48A1E}html[data-theme=light] .dr-brand{border-color:#E2E8F0}
+.doc-head{margin:0 0 12px}.doc-head .pp-co b{color:#080f20!important}
+@media print{.brand-logo.bl-doc{-webkit-print-color-adjust:exact;print-color-adjust:exact}}

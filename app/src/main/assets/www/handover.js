@@ -138,6 +138,7 @@ function hoView(id) {
   const h = (S.handovers || []).find(x => x.id === id); if (!h) return handoverCenter();
   const c = S.contracts.find(x => x.id === h.contractId) || {}, st = HO_ST[h.status] || HO_ST.pending_sign;
   $('#app').innerHTML = hdr(h.mode === 'in' ? 'محضر استلام وحدة سكنية' : 'محضر إخلاء وحصر تلفيات') + `<div class="wrap tn-x" id="hoPrint">
+    ${docHead(h.mode === 'in' ? 'محضر استلام وحدة سكنية' : 'محضر إخلاء وحصر تلفيات', fmtD(h.at), c.ejarNo)}
     <div class="ho-top" style="margin-bottom:10px"><div><b>${esc(unitLabel(unit(h.unitId)))}</b><div class="tn-mut">المستأجر: ${esc(c.tenant || '')} • ${ejRef(c)}<br>أعدّه: ${esc(user(h.by).name || '')} • ${fmtDT(h.at)}</div></div><span class="ho-tag ${st[1]}">${st[0]}</span></div>
     ${hoBody(h)}
     ${h.status !== 'signed' ? `<button class="btn sec" onclick="HO=null;view(hoForm,'${h.contractId}','${h.mode}')">✎ تعديل المحضر وإعادة الإرسال</button>` : ''}

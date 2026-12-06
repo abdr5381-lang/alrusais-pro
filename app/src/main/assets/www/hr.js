@@ -416,7 +416,7 @@ function payslip(id, ymArg) {
   if (!r) return home();
   const line = (l, v, neg) => v ? `<tr><td>${l}</td><td style="text-align:left${neg ? ';color:#d9534f' : ''}">${neg ? '−' : ''}${sar(v)}</td></tr>` : '';
   $('#app').innerHTML = hdr('قسيمة الراتب') + `<div class="wrap"><div class="card" id="slip">
-    <div class="center"><b>شركة منصور عبدالمحسن الرصيص العقارية</b><div class="muted">قسيمة راتب شهر ${ym}</div></div>
+    ${docHead('قسيمة راتب شهر ' + ym)}
     <p><b>${esc(r.name)}</b><br><span class="muted">رقم الهوية: ${esc(r.idNo || '—')} · الآيبان: ${esc(r.iban || '—')} · مركز التكلفة: ${esc(r.cc)}</span></p>
     <table><tr><th colspan="2">المستحقات</th></tr>${line('الراتب الأساسي', r.basic)}${line('بدل السكن', r.housing)}${line('بدل النقل', r.transport)}${line('بدلات أخرى', r.other)}${line(`عمل إضافي (${r.otHours} ساعة)`, r.ot)}${r.adj.filter(a => a.kind === 'bonus' || a.kind === 'allowance').map(a => line(ADJ_AR[a.kind] + (a.note ? ' — ' + esc(a.note) : ''), +a.amount)).join('')}
     <tr><th colspan="2">الاستقطاعات</th></tr>${line('الغياب', r.absDed, 1)}${line('التأخير والخروج المبكر', r.lateDed, 1)}${line('الإجازة المرضية (المادة 117)', r.sickDed, 1)}${line('التأمينات الاجتماعية (حصة الموظف)', r.gosiEmp, 1)}${r.adj.filter(a => a.kind === 'deduction' || a.kind === 'advance').map(a => line(ADJ_AR[a.kind] + (a.note ? ' — ' + esc(a.note) : ''), +a.amount, 1)).join('')}

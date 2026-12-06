@@ -31,7 +31,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.13 — شاشة الدخول';
+const APP_VERSION = '3.14 — الشعار الموحد';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -167,7 +167,13 @@ const IC = {
 };
 const ic = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" fill="none" stroke="url(#gold)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${IC[n] || ''}</svg>`;
 const hexIc = (n, dark) => `<span class="hx ${dark ? 'dark' : ''}"><svg viewBox="0 0 64 64" class="hxf"><path d="M32 3l25 14.5v29L32 61 7 46.5v-29z" fill="none" stroke="${dark ? '#0B1730' : 'url(#gold)'}" stroke-width="1.6"/><path d="M32 9l20 11.5v23L32 55 12 43.5v-23z" fill="${dark ? 'rgba(11,23,48,.12)' : 'rgba(201,164,92,.08)'}"/></svg>${ic(n)}</span>`;
-const LOGO = cls => `<img src="logo.png" class="${cls}" alt="شركة منصور عبدالمحسن الرصيص العقارية">`;
+/* الشعار الموحد (BrandLogo): مصدر واحد لكل الشاشات والوثائق — login / header / doc */
+const LOGO_SRC = 'logo-ma.png', CO_NAME = 'شركة منصور عبدالمحسن الرصيص العقارية';
+const BrandLogo = (v = 'header', cls = '') => `<img src="${LOGO_SRC}" class="brand-logo bl-${v} ${cls}" alt="${CO_NAME}" decoding="async">`;
+const LOGO = cls => BrandLogo(cls === 'blogo' ? 'login' : cls === 'pp-logo' ? 'doc' : 'header', cls);
+// الترويسة الرسمية الموحدة للوثائق المطبوعة (العقود، المحاضر، التقارير، القسائم)
+const docHead = (title, sub, ejarNo) => `<div class="pp-head doc-head"><div class="pp-co">${BrandLogo('doc')}<div><b>${CO_NAME}</b><small>${title ? esc(title) + (sub ? ' • ' + esc(sub) : '') : 'إدارة الأملاك والتأجير • الرياض'}</small></div></div>${ejarNo ? `<div class="pp-ej"><small>رقم عقد منصة إيجار</small><b>${esc(ejarNo)}</b></div>` : ''}</div>`;
+window.BrandLogo = BrandLogo; window.docHead = docHead;
 
 function seed() {
   const buildings = [], units = [];
@@ -613,8 +619,8 @@ window.submitInspection = async () => {
 async function reportView(id) {
   const i = S.inspections.find(x => x.id === id), u = unit(i.unitId), c = S.contracts.find(x => x.unitId === i.unitId);
   $('#app').innerHTML = hdr('تقرير الجرد') + `<div class="wrap"><div class="card">
+   ${docHead(i.kind === 'moveout' ? 'تقرير إخلاء وتلفيات' : 'تقرير جرد ومطابقة', fmtD(i.at), c && c.ejarNo)}
    <h2>تقرير ${i.kind === 'moveout' ? 'إخلاء وتلفيات' : 'جرد ومطابقة'}</h2>
-   <div>شركة منصور عبدالمحسن الرصيص العقارية</div>
    <div class="muted">${esc(unitLabel(u))} · ${fmtDT(i.at)} · الفاحص: ${esc(user(i.by).name)}${i.gps ? ` · GPS ${i.gps.lat.toFixed(5)}, ${i.gps.lng.toFixed(5)}` : ''}</div>
    ${c ? `<div class="muted">المستأجر: ${esc(c.tenant)} · عقد ${esc(c.no)} · التأمين: ${money(c.deposit)}</div>` : ''}
    <div>الحالة: ${i.status === 'pending' ? 'بانتظار الاعتماد' : i.status === 'approved' ? 'معتمد' : 'مرفوض'} · النتيجة: ${STATUS[i.result]}</div>
@@ -708,7 +714,7 @@ window.exportExcel = () => {
 };
 function fullReport() {
   vaultOpen = true; A && A.setSecure(true);
-  $('#app').innerHTML = hdr('تقرير الجرد الشامل') + `<div class="wrap"><div class="card"><h2>تقرير الجرد الشامل — ${fmtD(Date.now())}</h2><div>شركة منصور عبدالمحسن الرصيص العقارية</div>
+  $('#app').innerHTML = hdr('تقرير الجرد الشامل') + `<div class="wrap"><div class="card">${docHead('تقرير الجرد الشامل', fmtD(Date.now()))}<h2>تقرير الجرد الشامل — ${fmtD(Date.now())}</h2>
   ${S.buildings.map(b => { const us = S.units.filter(u => u.bId === b.id); return `<h3>${esc(b.name)} (${esc(b.district)})</h3><table><tr><th>الشقة</th><th>الحالة</th><th>آخر مطابقة</th><th>التلفيات</th></tr>${us.map(u => `<tr><td>${esc(u.no)}</td><td>${STATUS[u.status]}</td><td>${u.lastCheck ? fmtD(u.lastCheck) : '—'}</td><td>${money(S.inspections.filter(i => i.unitId === u.id).reduce((s, i) => s + i.total, 0))}</td></tr>`).join('')}</table>`; }).join('')}</div>
   <button class="btn" onclick="Android?Android.printPdf('تقرير-الجرد-الشامل'):print()">حفظ PDF</button></div>`;
 }

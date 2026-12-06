@@ -10,8 +10,8 @@ android {
         applicationId 'com.alrusais.pro'
         minSdk 26
         targetSdk 34
-        versionCode 28
-        versionName '3.13.2'
+        versionCode 29
+        versionName '3.14.0'
     }
 
     // مفتاح توقيع ثابت محفوظ في GitHub Secrets (ALRUSAIS_KEYSTORE و ALRUSAIS_KEYSTORE_PASSWORD)
