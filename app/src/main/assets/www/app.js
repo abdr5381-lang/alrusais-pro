@@ -32,7 +32,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.17 — منظومة الأمان المؤسسية';
+const APP_VERSION = '3.18 — شرح المستأجر بالصوت';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -305,6 +305,7 @@ function hdr(title, back = true) {
 function renderHeaderSync() {
   try { renderBnav(); } catch (e) {}
   try { wmRefresh(); } catch (e) {}
+  try { const tp = stack[stack.length - 1]; if (tourSpeaking && !(tp && tp[0] && tp[0].name === 'tourView')) tourStop(); } catch (e) {}
   const b = $('#sync'); if (!b) return;
   const n = diffCount();
   if (!navigator.onLine) b.innerHTML = `${ic('offline')}<small>${n}</small>`;
@@ -343,7 +344,8 @@ function loginScreen(tab = 'staff') {
     <p class="center lg-ver">الإصدار ${APP_VERSION.split(' ')[0]}</p>` : `
     <label>رقم عقد الإيجار</label><input id="tc">
     <label>رقم الجوال</label><input id="tp" inputmode="tel" placeholder="05xxxxxxxx">
-    <button class="btn" onclick="${CLOUD ? 'tenantCloud()' : 'tenantOtp()'}">${CLOUD ? 'دخول' : 'إرسال رمز التحقق'}</button><div id="otpbox"></div>`}
+    <button class="btn" onclick="${CLOUD ? 'tenantCloud()' : 'tenantOtp()'}">${CLOUD ? 'دخول' : 'إرسال رمز التحقق'}</button><div id="otpbox"></div>
+    <button class="tg-open" onclick="view(tourView)">🎬 شاهد شرح بوابة المستأجر بالصوت</button>`}
   </div>`;
 }
 window.loginTab = t => { stack = []; view(loginScreen, t); };

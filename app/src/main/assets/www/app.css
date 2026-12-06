@@ -778,3 +778,28 @@ html[data-theme=light] #lockov{background:#F1F5F9}html[data-theme=light] .lk-box
 html[data-theme=light] .sec-row{border-color:#E2E8F0}
 .sec-st{padding:10px;border-radius:10px;font-size:12.5px;font-weight:700;margin:8px 0}.sec-st.bad{background:rgba(239,68,68,.12);color:#f87171}.sec-st.ok{background:rgba(16,185,129,.12);color:#34d399}
 .sec-pol{display:flex;flex-direction:column;gap:8px;font-size:12.5px;line-height:1.6}
+/* v3.18 شرح بوابة المستأجر بالصوت */
+.tg-open{display:block;width:100%;margin:10px 0 4px;padding:11px;border-radius:12px;border:1.5px dashed rgba(212,175,55,.6);background:rgba(212,175,55,.08);color:#f3d778;font-family:inherit;font-weight:800;font-size:13.5px;cursor:pointer}
+html[data-theme=light] .tg-open{color:#B48A1E!important;background:#FFF8E1!important}
+.tg{min-height:100vh;background:radial-gradient(circle at 50% 0,#14234a,#070D1C 55%);color:#f1f5f9;padding-bottom:30px;font-family:Tajawal,Tahoma,sans-serif}
+.tg-top{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 12px) 14px 8px;max-width:560px;margin:0 auto}
+.tg-top small{display:block;color:#f3d778;font-size:11.5px;font-weight:700}.tg-top b{display:block;font-size:19px;font-weight:800}
+.tg-ib{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:#0F1930;color:#f3d778;display:grid;place-items:center;font-size:20px;cursor:pointer}.tg-ib svg{width:20px;height:20px}
+.tg-ib.gold{border-color:#D4AF37}.tg-ib.off{opacity:.6;border-color:rgba(255,255,255,.1)}
+.tg-phone{position:relative;margin:4px auto 0;width:min(calc(100% - 28px),calc((100vh - 240px) * .4619));aspect-ratio:1080/2338;border-radius:30px;padding:8px;background:linear-gradient(145deg,#1c2a4d,#05080f);box-shadow:0 24px 50px rgba(0,0,0,.5),inset 0 0 0 1.5px rgba(212,175,55,.35)}
+.tg-phone video{width:100%;height:100%;display:block;border-radius:23px;background:#000;object-fit:cover}
+.tg-go{position:absolute;inset:8px;border-radius:23px;border:0;background:rgba(7,13,28,.74);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-family:inherit;cursor:pointer}
+.tg-go i{width:76px;height:76px;border-radius:50%;background:linear-gradient(135deg,#f3d778,#D4AF37);color:#070D1C;font-style:normal;font-size:30px;display:grid;place-items:center;box-shadow:0 0 0 10px rgba(212,175,55,.18)}
+.tg-go b{font-size:18px;font-weight:800}.tg-go small{color:#CBD5E1;font-size:13px}.tg-go[hidden]{display:none}
+.tg-wait{position:absolute;top:16px;left:20px;right:20px;padding:6px 10px;border-radius:20px;background:rgba(212,175,55,.92);color:#070D1C;font-size:12.5px;font-weight:800;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}.tg-wait.on{opacity:1}
+.tg-ctl{display:flex;align-items:center;gap:8px;max-width:560px;margin:10px auto 0;padding:0 14px}
+.tg-ctl button{height:44px;padding:0 14px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:#0F1930;color:#f1f5f9;font-family:inherit;font-weight:700;cursor:pointer}
+.tg-ctl .pp{background:linear-gradient(135deg,#f3d778,#D4AF37);color:#070D1C;border:0;min-width:90px}
+.tg-bar{flex:1;height:8px;border-radius:5px;background:rgba(255,255,255,.1);position:relative;cursor:pointer}.tg-bar span{position:absolute;top:0;bottom:0;right:0;border-radius:5px;background:#D4AF37;width:0}
+.tg-now{max-width:560px;margin:10px auto 0;padding:0 14px;color:#f3d778;font-weight:800;font-size:14.5px;min-height:24px}
+.tg-vo{max-width:560px;margin:0 auto;padding:0 14px;color:#94a3b8;font-size:12.5px}
+.tg-steps{max-width:560px;margin:12px auto 0;padding:0 14px;display:grid;gap:6px}
+.tg-steps button{display:flex;gap:10px;align-items:center;text-align:start;padding:9px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:#0F1930;color:#f1f5f9;font-family:inherit;font-size:13px;min-height:44px;cursor:pointer}
+.tg-steps button i{flex:none;width:26px;height:26px;border-radius:13px;background:rgba(212,175,55,.15);color:#f3d778;font-style:normal;font-weight:800;font-size:12px;display:grid;place-items:center}
+.tg-steps button.on{border-color:#D4AF37;background:#14213f}.tg-steps button.on i{background:#D4AF37;color:#070D1C}
+.tg-foot{max-width:560px;margin:14px auto 0;padding:0 14px;color:#94a3b8;font-size:12px}

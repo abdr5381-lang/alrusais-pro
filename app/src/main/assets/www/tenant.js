@@ -53,6 +53,7 @@ async function tenantHome() {
 
   ${hoTenantBanner(c)}
   <nav class="tn-tabs">${TB('maint', TN_IC.wrench, 'الصيانة')}${TB('inv', TN_IC.img, 'صور الجرد')}${TB('contract', TN_IC.doc, 'العقد')}</nav>
+  <button class="tg-open" onclick="view(tourView)">🎬 شرح الاستخدام بالصوت — خطوة بخطوة</button>
 
   <div class="tn-view" id="tv-maint" ${tnTab === 'maint' ? '' : 'hidden'}>
   <section class="tn-card">

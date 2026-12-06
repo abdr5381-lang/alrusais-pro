@@ -31,6 +31,10 @@ import android.os.Handler;
 import android.os.Looper;
 import androidx.core.location.LocationManagerCompat;
 import android.os.Build;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
+import java.util.Locale;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import java.security.KeyStore;
@@ -240,6 +244,8 @@ public class MainActivity extends AppCompatActivity {
     private static final String START_URL = "https://appassets.androidplatform.net/assets/www/index.html";
 
     private WebView webView;
+    // محرك النطق العربي (لشرح بوابة المستأجر بالصوت)
+    private TextToSpeech tts; private boolean ttsReady = false; private String ttsPending = null; private float ttsRate = 0.95f; private String ttsState = "init";
     private PermissionRequest pendingWebPermission;
     private GeolocationPermissions.Callback pendingGeoCallback;
     private String pendingGeoOrigin;
@@ -506,6 +512,42 @@ public class MainActivity extends AppCompatActivity {
         if (webView != null) webView.evaluateJavascript("window.onSystemTheme&&window.onSystemTheme()", null);
     }
 
+    private void ttsInit() {
+        if (tts != null) return;
+        tts = new TextToSpeech(this, status -> runOnUiThread(() -> {
+            if (status != TextToSpeech.SUCCESS) { ttsState = "error"; js("window.onTtsDone&&window.onTtsDone()"); return; }
+            Locale ar = new Locale("ar", "SA");
+            int r = tts.setLanguage(ar);
+            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) { r = tts.setLanguage(new Locale("ar")); }
+            ttsState = (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) ? "missing" : "ok";
+            // تفضيل صوت عربي رجالي إن وُجد
+            try {
+                Voice best = null;
+                for (Voice v : tts.getVoices()) {
+                    if (v.getLocale() == null || !"ar".equals(v.getLocale().getLanguage()) || v.isNetworkConnectionRequired() && best != null) continue;
+                    String n = v.getName().toLowerCase(Locale.ROOT);
+                    if (n.contains("male") && !n.contains("female")) { best = v; break; }
+                    if (best == null || n.contains("ard") || n.contains("arc")) best = v;
+                }
+                if (best != null) tts.setVoice(best);
+            } catch (Exception ignored) { }
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override public void onStart(String id) { }
+                @Override public void onDone(String id) { runOnUiThread(() -> js("window.onTtsDone&&window.onTtsDone()")); }
+                @Override public void onError(String id) { runOnUiThread(() -> js("window.onTtsDone&&window.onTtsDone()")); }
+            });
+            ttsReady = true;
+            if (ttsPending != null) { String t = ttsPending; ttsPending = null; ttsSay(t); }
+        }));
+    }
+    private void ttsSay(String text) {
+        tts.setSpeechRate(ttsRate);
+        Bundle b = new Bundle();
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, b, "rs_" + System.currentTimeMillis());
+    }
+    @Override
+    protected void onDestroy() { if (tts != null) { tts.stop(); tts.shutdown(); } super.onDestroy(); }
+
     private class Bridge {
 
         /** تشفير مفتاح التخزين المحلي بمفتاح من مخزن أندرويد الآمن (Keystore) — لا يغادر الجهاز */
@@ -533,6 +575,25 @@ public class MainActivity extends AppCompatActivity {
                 Cipher c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.DECRYPT_MODE, ksKey(), new GCMParameterSpec(128, in, 0, 12));
                 return Base64.encodeToString(c.doFinal(in, 12, in.length - 12), Base64.NO_WRAP);
             } catch (Exception e) { return ""; }
+        }
+
+        /** نطق نص عربي بمحرك الجوال — يُبلَّغ الواجهة عند الانتهاء عبر onTtsDone */
+        @JavascriptInterface
+        public void ttsSpeak(final String text, final float rate) {
+            runOnUiThread(() -> {
+                ttsRate = rate > 0 ? rate : 0.95f;
+                if (tts == null) { ttsPending = text; ttsInit(); return; }
+                if (!ttsReady) { ttsPending = text; return; }
+                ttsSay(text);
+            });
+        }
+        @JavascriptInterface
+        public void ttsStop() { runOnUiThread(() -> { ttsPending = null; if (tts != null) tts.stop(); }); }
+        @JavascriptInterface
+        public String ttsStatus() { if (tts == null) runOnUiThread(MainActivity.this::ttsInit); return ttsState; }
+        @JavascriptInterface
+        public void ttsSettings() {
+            runOnUiThread(() -> { try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception e) { try { startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)); } catch (Exception ignored) { } } });
         }
 
         /** هل الجوال في الوضع الليلي؟ (لخيار المظهر التلقائي) */
