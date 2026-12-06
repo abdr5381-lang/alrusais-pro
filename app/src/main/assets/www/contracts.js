@@ -209,6 +209,7 @@ function ctRadar() {
   });
   const dd = c => cDays(c) ?? 1e6;
   L.sort(ctF.s === 'far' ? (a, b) => dd(b) - dd(a) : ctF.s === 'rent' ? (a, b) => cMoney(b).total - cMoney(a).total : ctF.s === 'unpaid' ? (a, b) => cUnpaid(b) - cUnpaid(a) : (a, b) => dd(a) - dd(b));
+  window._ctL = L;
   const urg = cnt.exp + cnt.soon;
   const K = (k, n, l, col) => `<button class="${ctF.t === k ? 'on' : ''}" onclick="ctF.t='${k}';contractsCenter('radar')"><b style="color:${col}">${n}</b><small>${l}</small></button>`;
   return `${urg ? `<button class="ct-alert" onclick="ctF.t='soon';contractsCenter('radar')"><span class="ct-pulse">🔔</span><div class="sp"><b>تنبيه: ${urg} عقود منتهية أو تقترب من الانتهاء!</b><small>(${cnt.exp} منتهي • ${cnt.soon} ينتهي خلال 60 يوماً) • اضغط للفرز</small></div><span class="gold">عرض ➔</span></button>` : ''}
@@ -217,6 +218,7 @@ function ctRadar() {
       <div class="ct-sel"><select onchange="ctF.b=this.value;contractsCenter('radar')"><option value="all">كل العمائر</option>${S.buildings.map(b => `<option value="${b.id}" ${ctF.b === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
       <select onchange="ctF.k=this.value;contractsCenter('radar')"><option value="all">كل الأنواع</option>${Object.keys(CK).map(k => `<option value="${k}" ${ctF.k === k ? 'selected' : ''}>${CK[k].l.replace('إيجار ', '')}</option>`).join('')}</select>
       <select onchange="ctF.s=this.value;contractsCenter('radar')">${[['urgent', 'الأقرب انتهاءً'], ['far', 'الأبعد انتهاءً'], ['rent', 'الأعلى قيمة'], ['unpaid', 'الأكثر متأخرات']].map(([k, l]) => `<option value="${k}" ${ctF.s === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <button class="btn sec rp-open" onclick="RP.scope='current';reportPanel()">📊 تصدير الكشف — Excel / PDF / طباعة</button>
       <button class="tn-link" style="margin-top:6px" onclick="ctF.t=ctF.t==='archive'?'all':'archive';contractsCenter('radar')">${ctF.t === 'archive' ? '← العودة للعقود السارية' : '🗄 الأرشيف (المنتهية بإخلاء أو تقبيل أو تجديد)'}</button></div>
     ${L.map(c => { const m = cMeta(c), st = cState(c), un = cUnpaid(c), arch = !cActive(c);
       return `<div class="ct-card ${arch ? '' : m.bd}"><div class="ho-top" onclick="view(contractDoc,'${c.id}')"><div><b class="gold">${esc(unitLabel(unit(c.unitId)))}</b><div class="tn-mut">المستأجر: <b style="color:#fff">${esc(c.tenant)}</b> • ${CK[cKind(c)].l.replace('إيجار ', '')}${c.legacy ? ' • مُرحّل' : ''}${c.transferredFrom ? ' • تقبيل' : ''}</div></div><span class="ct-days ${arch ? '' : m.b}">${arch ? st[0] : m.l}</span></div>
