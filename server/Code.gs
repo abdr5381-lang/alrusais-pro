@@ -881,13 +881,13 @@ ACTIONS.resetDevice = function (req, s) {
 
 ACTIONS.upPhoto = function (req, s) {
   var id = String(req.id || ''), data = String(req.data || '');
-  var m = data.match(/^data:(image\/[a-z]+|video\/(?:mp4|webm|quicktime|3gpp));base64,(.+)$/);
+  var m = data.match(/^data:(image\/[a-z]+|video\/(?:mp4|webm|quicktime|3gpp)|application\/pdf);base64,(.+)$/);
   if (!id || !m) return { ok: false, error: 'صورة غير صالحة' };
   if (m[2].length > 20 * 1024 * 1024) return { ok: false, error: 'الملف كبير جداً (الحد 15 ميجا)' };
   return locked_(function () {
     var sh = sheet_('photos'), v = sh.getDataRange().getValues();
     for (var i = 1; i < v.length; i++) if (String(v[i][0]) === id) return { ok: true, existed: true };
-    var ext = { 'image/png': '.png', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov', 'video/3gpp': '.3gp' }[m[1]] || '.jpg';
+    var ext = { 'application/pdf': '.pdf', 'image/png': '.png', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov', 'video/3gpp': '.3gp' }[m[1]] || '.jpg';
     var blob = Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], id + ext);
     var f = photosFolder_().createFile(blob);
     sh.appendRow([id, f.getId(), Date.now()]);
