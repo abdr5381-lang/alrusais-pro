@@ -186,7 +186,7 @@ window.tnReceive = () => {
   };
 };
 async function tnUpload(dataUrl) {
-  const id = await storePhoto({ data: dataUrl });
+  const id = await storePhoto({ data: dataUrl }, 'maintenance', 'tenant');
   if (CLOUD && navigator.onLine) {
     const r = await api('upPhoto', { id, data: dataUrl }).catch(() => null);
     if (r && r.ok) { pendingPhotos = pendingPhotos.filter(x => x !== id); await kvSet('pendingPhotos', pendingPhotos); }
@@ -220,7 +220,7 @@ window.tnSubmit = async () => {
   if (tnType === 'warranty' && !tnWarrantyOk(c)) return toast('انتهت فترة ضمان الاستلام — اختر نوعاً آخر');
   // إرسال فوري: يُحفظ البلاغ ويظهر مباشرة، وتُرفع الصور والبلاغ في الخلفية
   const media = [];
-  for (const m of tnMedia) media.push({ id: await storePhoto({ data: m.data }), type: m.type });
+  for (const m of tnMedia) media.push({ id: await storePhoto({ data: m.data }, 'maintenance', 'tenant'), type: m.type });
   S.tickets.push({ id: uid(), unitId: c.unitId, contractId: c.id, title: desc, mtype: tnType, priority: tnType === 'emergency' ? 'urgent' : 'normal', visit, media, techId: null, status: 'open', createdAt: Date.now(), from: 'tenant' });
   tnMedia = []; tnAll = false; await kvSet('state', S);
   toast(tnType === 'emergency' ? 'تم رفع البلاغ الطارئ فوراً 🚨 — سيتواصل معك الفريق' : 'تم رفع البلاغ فوراً ⚡', 3500);

@@ -206,6 +206,8 @@ var ACTIONS = {};
 
 ACTIONS.ping = function () { return { ok: true, now: Date.now(), version: SERVER_VERSION }; };
 ACTIONS.ping.open = true;
+// تحقق خدمة رفع الصور (Cloudflare Worker) من صلاحية جلسة التطبيق
+ACTIONS.whoami = function (req, s) { return { ok: true, kind: s.kind, uid: s.uid || null, unitId: s.unitId || null }; };
 
 ACTIONS.login = function (req) {
   ensureUsers_();

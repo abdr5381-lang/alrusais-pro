@@ -17,25 +17,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      # تطبيق السحابة الجديد (React + Supabase) — فشله لا يوقف نشر التطبيق الحالي
-      - name: Build cloud app
-        id: cloud
-        continue-on-error: true
-        working-directory: cloud-app
-        env:
-          VITE_BASE: /alrusais-pro/cloud/
-        run: |
-          npm install --no-audit --no-fund
-          npx tsc --noEmit || echo "::warning::type errors (build continues)"
-          npm run build
       - name: Assemble site
         run: |
-          mkdir -p _site
+          mkdir -p _site/cloud
           cp -r app/src/main/assets/www/. _site/
-          if [ -d cloud-app/dist ]; then mkdir -p _site/cloud && cp -r cloud-app/dist/. _site/cloud/; fi
+          # تطبيق واحد: رابط /cloud/ يفتح التطبيق الأصلي
+          cat > _site/cloud/index.html <<'HTML'
+          <!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+          <meta http-equiv="refresh" content="0; url=../"><script>location.replace('../')</script>
+          <title>الرصيص العقارية</title></head><body></body></html>
+          HTML
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

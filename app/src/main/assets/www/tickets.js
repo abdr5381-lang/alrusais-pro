@@ -27,7 +27,7 @@ async function tkPrepare(files, label) {
 async function tkUploadAll(list) {
   const out = [];
   for (const m of list) {
-    const id = await storePhoto({ data: m.data });
+    const id = await storePhoto({ data: m.data }, 'maintenance', 'ticket');
     if (CLOUD && navigator.onLine) {
       const r = await api('upPhoto', { id, data: m.data }).catch(() => null);
       if (r && r.ok) { pendingPhotos = pendingPhotos.filter(x => x !== id); await kvSet('pendingPhotos', pendingPhotos); }

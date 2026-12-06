@@ -98,8 +98,8 @@ const hoTotal = () => HO && HO.mode === 'out' ? HO.items.reduce((t, it) => t + (
 window.hoSet = (i, st) => { HO.items[i].status = st; if (st === 'ok') HO.items[i].photo = null; hoForm(HO.contractId, HO.mode); };
 window.hoQty = (i, v) => { HO.items[i].qty = Math.max(1, Math.min(50, parseInt(v) || 1)); hoForm(HO.contractId, HO.mode); };
 async function hoShoot(title) { const u = unit(HO.unitId); return liveCamera(title, [`${unitLabel(u)} — ${title}`, `${HO.mode === 'out' ? 'محضر إخلاء' : 'محضر تسليم'} — ${ME.name}`]); }
-window.hoShootMeter = async k => { const p = await hoShoot(k === 'elec' ? 'عداد الكهرباء' : 'عداد المياه'); if (!p) return; HO[k + 'Photo'] = await storePhoto(p); HO.gps = HO.gps || p.gps || null; hoForm(HO.contractId, HO.mode); };
-window.hoShootItem = async i => { const it = HO.items[i]; const p = await hoShoot(`${it.name} — ${it.status === 'missing' ? 'مفقود' : 'تالف'}`); if (!p) return; it.photo = await storePhoto(p); HO.gps = HO.gps || p.gps || null; hoForm(HO.contractId, HO.mode); };
+window.hoShootMeter = async k => { const p = await hoShoot(k === 'elec' ? 'عداد الكهرباء' : 'عداد المياه'); if (!p) return; HO[k + 'Photo'] = await storePhoto(p, 'handover', 'meter-' + k); HO.gps = HO.gps || p.gps || null; hoForm(HO.contractId, HO.mode); };
+window.hoShootItem = async i => { const it = HO.items[i]; const p = await hoShoot(`${it.name} — ${it.status === 'missing' ? 'مفقود' : 'تالف'}`); if (!p) return; it.photo = await storePhoto(p, 'handover', 'item'); HO.gps = HO.gps || p.gps || null; hoForm(HO.contractId, HO.mode); };
 window.hoSend = async () => {
   if (!HO.elec || !HO.water) return toast('أدخل قراءتي عداد الكهرباء والمياه');
   if (!HO.elecPhoto || !HO.waterPhoto) return toast('صوّر العدادين أولاً');

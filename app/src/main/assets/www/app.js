@@ -32,7 +32,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.18 — شرح المستأجر بالصوت';
+const APP_VERSION = '3.19 — التخزين السحابي للصور';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
@@ -95,6 +95,7 @@ async function sync(force) {
   syncing = true; renderHeaderSync();
   try {
     if (ME && ME.role === 'marketing') await flushOffline();
+    r2Flush();
     // ١) رفع الصور المعلّقة
     for (const id of pendingPhotos.slice()) {
       const data = await photoGetLocal(id);
@@ -277,7 +278,33 @@ function liveCamera(title, stampLines, facing = 'environment') {
     };
   });
 }
-async function storePhoto(p) { const id = 'p_' + uid(); await photoSet(id, p.data); if (CLOUD) { pendingPhotos.push(id); await kvSet('pendingPhotos', pendingPhotos); } return id; }
+async function storePhoto(p, kind, ref) { const id = 'p_' + uid(); await photoSet(id, p.data); if (CLOUD) { pendingPhotos.push(id); await kvSet('pendingPhotos', pendingPhotos); } if (kind) r2Queue(id, kind, ref); return id; }
+// ═══ التخزين السحابي: صور الجرد والتسليم والصيانة تُرفع إلى Cloudflare R2، وتُنسخ كل ليلة إلى Google Drive ═══
+const R2_UP = 'https://alrusais-r2-upload.alrusais.workers.dev/upload';
+let R2Q = null, r2Busy = false;
+async function r2Queue(id, kind, ref) {
+  if (!R2Q) R2Q = (await kvGet('r2Queue')) || [];
+  R2Q.push({ id, kind, ref: String(ref || '').slice(0, 60) }); await kvSet('r2Queue', R2Q); r2Flush();
+}
+async function r2Flush() {
+  if (r2Busy || !navigator.onLine || !SESSION || !SESSION.token) return;
+  if (!R2Q) R2Q = (await kvGet('r2Queue')) || [];
+  if (!R2Q.length) return;
+  r2Busy = true;
+  try {
+    for (const q of R2Q.slice()) {
+      const data = await photoGetLocal(q.id);
+      if (data) {
+        const blob = await (await fetch(data)).blob();
+        const r = await fetch(`${R2_UP}?kind=${encodeURIComponent(q.kind)}&ref=${encodeURIComponent(q.ref || 'general')}&id=${encodeURIComponent(q.id)}`,
+          { method: 'POST', headers: { 'X-App-Token': SESSION.token, 'Content-Type': blob.type || 'image/jpeg' }, body: blob }).catch(() => null);
+        if (!r || !r.ok) { if (r && (r.status === 413 || r.status === 415)) {} else break; }
+      }
+      R2Q = R2Q.filter(x => x.id !== q.id); await kvSet('r2Queue', R2Q);
+    }
+  } finally { r2Busy = false; }
+}
+window.addEventListener('online', () => r2Flush());
 
 /* ================= الجلسة والتنقل ================= */
 let ME = null, TENANT = null, stack = [], vaultOpen = false;
@@ -613,7 +640,7 @@ window.shoot = async () => {
   const D = DRAFT, u = unit(D.unitId), i = D.photos.length;
   const p = await liveCamera(`${i + 1}/6 — ${STEPS[i]}`, [`${bld(u.bId).name} — شقة ${u.no} — ${STEPS[i]}`, `الفاحص: ${ME.name}`]);
   if (!p) return;
-  D.photos.push(await storePhoto(p)); D.thumbs.push(p.data); D.gps = D.gps || p.gps;
+  D.photos.push(await storePhoto(p, 'handover', `${bld(u.bId).name}-${u.no}`)); D.thumbs.push(p.data); D.gps = D.gps || p.gps;
   inspectUnit(D.unitId);
 };
 window.retake = () => { DRAFT.photos.pop(); DRAFT.thumbs.pop(); inspectUnit(DRAFT.unitId); };
@@ -781,7 +808,7 @@ window.closeTicket = async id => {
   if (!parts) return toast('أدخل القطع المستبدلة أولاً (أو اكتب: لا يوجد)');
   const p = await liveCamera('صورة مكان الإصلاح', [`${unitLabel(unit(t.unitId))} — ${t.title}`, `الفني: ${ME.name}`]);
   if (!p) return;
-  t.photo = await storePhoto(p); t.parts = parts; t.status = 'closed'; t.closedAt = Date.now();
+  t.photo = await storePhoto(p, 'maintenance', unitLabel(unit(t.unitId))); t.parts = parts; t.status = 'closed'; t.closedAt = Date.now();
   const u = unit(t.unitId); if (u.status === 'maint' && !S.tickets.some(x => x.unitId === u.id && x.status !== 'closed')) u.status = 'vacant_check';
   await save(); toast('تم إغلاق البلاغ'); techHome();
 };
