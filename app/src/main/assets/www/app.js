@@ -324,7 +324,7 @@ window.logout = async () => {
 /* ================= الدخول ================= */
 function loginScreen(tab = 'staff') {
   $('#app').innerHTML = `<div class="login"><div class="login-lang">${quickPrefs()}</div>${LOGO('blogo')}
-  <h2 class="center lg-title">شركة منصور الرصيص</h2><p class="center lg-tag">رؤية عقارية متكاملة.. ترتقي بجودة السكن والاستثمار</p>
+  <h2 class="center lg-title">شركة منصور عبدالمحسن الرصيص العقارية</h2>
   <div class="tabs"><button class="btn ${tab === 'staff' ? '' : 'sec'} sm" onclick="loginTab('staff')">دخول الموظفين</button><button class="btn ${tab === 'tenant' ? '' : 'sec'} sm" onclick="loginTab('tenant')">بوابة المستأجر</button></div>
   ${tab === 'staff' ? `
     <form onsubmit="event.preventDefault();doLogin()" autocomplete="off">

@@ -720,7 +720,7 @@ html[data-theme=light] .qp button.on,html[data-theme=light] .pf-li.on .pf-code{b
 html[data-theme=light] .pf-tc.on,html[data-theme=light] .pf-li.on{border-color:#B48A1E!important;box-shadow:0 0 0 3px rgba(180,138,30,.15)!important}
 .hsync:empty,.hm-sync:empty{display:none!important}
 /* v3.13 شاشة الدخول */
-.login .lg-title{color:#D4AF37;font-weight:800;font-size:24px;margin:6px 0 4px}
+.login .lg-title{color:#D4AF37;font-weight:800;font-size:20px;line-height:1.5;margin:6px 0 20px}
 .login .lg-tag{color:#CBD5E1;font-size:13.5px;line-height:1.7;margin:0 0 18px;letter-spacing:.2px;font-weight:500}
 .login .lg-sup{color:#94a3b8;font-size:12.5px;line-height:1.9;margin-top:16px}
 .login .lg-ph{color:#D4AF37;font-weight:800;text-decoration:none;border-bottom:1px dashed rgba(212,175,55,.5);padding:0 2px;unicode-bidi:isolate}
