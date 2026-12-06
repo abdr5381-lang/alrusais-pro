@@ -1,0 +1,13 @@
+import { chromium } from "playwright";
+const url = "https://abdr5381-lang.github.io/alrusais-pro/cloud/";
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+p.on("console", (m) => console.log("CONSOLE", m.type(), m.text()));
+p.on("pageerror", (e) => console.log("PAGEERROR", e.message));
+p.on("requestfailed", (r) => console.log("REQFAIL", r.url(), r.failure()?.errorText));
+p.on("response", (r) => { if (r.status() >= 400) console.log("HTTP", r.status(), r.url()); });
+await p.goto(url, { waitUntil: "networkidle" });
+await p.waitForTimeout(3000);
+console.log("BODY_TEXT:", (await p.innerText("body")).slice(0, 400));
+await p.screenshot({ path: "cloud.png" });
+await b.close();

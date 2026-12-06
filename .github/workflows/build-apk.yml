@@ -5,6 +5,8 @@ on:
     paths-ignore:
       - 'cloud-app/**'
       - '.github/workflows/pages.yml'
+      - '.github/workflows/cloud-smoke.yml'
+      - '.github/smoke/**'
   workflow_dispatch:
 
 permissions:
