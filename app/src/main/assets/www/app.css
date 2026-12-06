@@ -236,3 +236,38 @@ h2 .i{width:22px;height:22px;vertical-align:-4px}
 .tk-stars{display:flex;justify-content:center;gap:6px;margin:6px 0}
 .tk-stars button{font-size:28px;background:none;border:none;color:#475569;padding:0 2px;line-height:1}
 .tk-stars button.lit{color:#d4af37}
+/* ================= التسليم والاستلام ================= */
+.tn-x{font-family:Tajawal,"Noto Kufi Arabic",Tahoma,sans-serif}
+.tn-x .gold,.ho-foot .gold{color:var(--gl)}.tn-x .ok{color:var(--ok)}.tn-x .bad{color:var(--bad)}
+.ho-radar{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:14px}
+.ho-radar button{background:var(--card);border:1.5px solid var(--bd);border-radius:13px;padding:10px 6px;text-align:center;color:#fff;font-family:inherit}
+.ho-radar button.on{border-color:var(--g);background:var(--gdim)}
+.ho-radar b{display:block;font-size:20px;font-weight:900}.ho-radar small{font-size:11px;font-weight:700;color:var(--mt)}.ho-radar button.on small{color:var(--gl)}
+.ho-card{background:var(--card);border:1px solid var(--bd);border-radius:15px;padding:14px;margin-bottom:10px;cursor:pointer;color:#fff}
+.ho-card:active{border-color:var(--g)}
+.ho-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px}.ho-top b{font-size:15px}
+.ho-tag{padding:3px 9px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap;flex:none}
+.ho-tag.in{background:rgba(16,185,129,.16);color:#6ee7b7;border:1px solid rgba(16,185,129,.3)}.ho-tag.out{background:rgba(239,68,68,.16);color:#fca5a5;border:1px solid rgba(239,68,68,.3)}
+.ho-tag.wait{background:rgba(245,158,11,.16);color:#fcd34d;border:1px solid rgba(245,158,11,.3)}.ho-tag.done{background:rgba(59,130,246,.16);color:#93c5fd}
+.ho-alert{font-size:12.5px;color:var(--gl);background:rgba(212,175,55,.08);padding:7px 10px;border-radius:8px}
+.ho-box{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:12px;color:#fff;font-size:13.5px}
+.ho-sec{font-size:13.5px;font-weight:800;color:var(--gl);margin-bottom:10px}
+.ho-cam{width:100%;background:var(--card);border:1px dashed var(--g);color:var(--gl);padding:8px;border-radius:9px;font-size:12px;font-weight:700;font-family:inherit}
+.ho-cam.done{border-style:solid;border-color:var(--ok);color:#6ee7b7}
+.ho-row{background:#0a1329;border:1px solid var(--bd);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.ho-row.bad{border-color:rgba(239,68,68,.6);background:rgba(239,68,68,.06)}
+.ho-main{display:flex;justify-content:space-between;align-items:center;gap:8px}.ho-main b{font-size:13.5px}
+.ho-pair{display:flex;gap:5px;flex:none}
+.ho-pair button{padding:6px 10px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--mt);font-size:12px;font-weight:700;font-family:inherit}
+.ho-pair button.on.ok{background:rgba(16,185,129,.2);border-color:var(--ok);color:#6ee7b7}.ho-pair button.on.bad{background:rgba(239,68,68,.2);border-color:var(--bad);color:#fca5a5}
+.ho-dmg{margin-top:10px;padding-top:10px;border-top:1px dashed rgba(239,68,68,.35);display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center;font-size:12.5px}
+.ho-dmg input[type=number]{width:52px;display:inline-block;margin:0 4px;background:#070d1d;border:1px solid var(--bd);color:#fff;border-radius:6px;padding:4px;text-align:center}
+.ho-note{width:100%;margin:0;background:#070d1d;border:1px solid var(--bd);color:#fff;border-radius:8px;padding:7px;font-size:12px;font-family:inherit}
+.ho-foot{position:fixed;bottom:0;left:0;right:0;z-index:20;padding:12px 16px max(12px,env(safe-area-inset-bottom));background:var(--card);border-top:1.5px solid var(--g);display:flex;flex-direction:column;gap:8px;font-family:Tajawal,Tahoma,sans-serif;color:#fff;max-width:640px;margin:0 auto}
+.ho-tot{display:flex;justify-content:space-between;align-items:center;font-size:14px}.ho-tot b{font-size:17px}
+.ho-li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--bd);font-size:13px}
+.ho-ph{width:54px;height:54px;object-fit:cover;border-radius:8px;background:#000;display:block;margin-top:6px;cursor:pointer;flex:none}
+.ho-signed{background:rgba(16,185,129,.12);border:1px solid var(--ok);border-radius:12px;padding:12px;text-align:center;color:#6ee7b7;font-size:13px;margin-bottom:12px}
+.ho-banner{display:block;width:100%;text-align:right;background:linear-gradient(135deg,rgba(245,158,11,.2),rgba(212,175,55,.12));border:1.5px solid #f59e0b;border-radius:14px;padding:12px 14px;margin-bottom:14px;color:#fff;font-family:inherit;animation:hoPulse 2s ease-in-out infinite}
+.ho-banner b{display:block;font-size:14px;color:#fcd34d}.ho-banner small{font-size:12px;color:#e2e8f0}
+@keyframes hoPulse{50%{box-shadow:0 0 0 4px rgba(245,158,11,.15)}}

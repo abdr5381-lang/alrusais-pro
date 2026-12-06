@@ -30,11 +30,11 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.3 — بوابة المستأجر بالتبويبات';
+const APP_VERSION = '3.4 — التسليم والاستلام الذكي';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
-const MERGE_COLS = COLS.concat(['attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
+const MERGE_COLS = COLS.concat(['attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
 let SESSION = null, SNAP = {}, syncing = false, syncTimer = null, pendingPhotos = [], lastSyncOk = 0;
 
 let TIME_ANCHOR = null; // مرساة وقت الخادم (ساعة رتيبة لا يغيّرها المستخدم)
@@ -468,6 +468,9 @@ window.tenantLogin = () => {
 function notifications() {
   const out = [], now = Date.now(), D = 864e5;
   S.contracts.forEach(c => (c.receiptNotes || []).forEach(n => out.push({ k: 'rn' + n.id, t: 'ملاحظة استلام من المستأجر', b: `${unitLabel(unit(c.unitId))} — ${c.tenant}: ${n.text.slice(0, 60)}` })));
+  (S.handovers || []).forEach(h => { const c = S.contracts.find(x => x.id === h.contractId) || {};
+    if (h.status === 'disputed') out.push({ k: 'hd' + h.id + (h.disputes || []).length, t: '⚠ اعتراض على محضر ' + (h.mode === 'in' ? 'تسليم' : 'إخلاء'), b: `${unitLabel(unit(h.unitId))} — ${c.tenant || ''}: ${((h.disputes || []).slice(-1)[0] || {}).note || ''}`.slice(0, 120), go: `view(hoView,'${h.id}')` });
+    if (h.status === 'signed') out.push({ k: 'hs' + h.id, t: '✔ وقّع المستأجر محضر ' + (h.mode === 'in' ? 'التسليم' : 'الإخلاء'), b: `${unitLabel(unit(h.unitId))} — ${c.tenant || ''}${h.mode === 'out' ? ' — التلفيات ' + money(h.total) : ''}`, go: `view(hoView,'${h.id}')` }); });
   S.tickets.filter(t => t.priority === 'urgent' && t.status !== 'closed').forEach(t => out.push({ k: 'ur' + t.id, t: '🚨 بلاغ صيانة طارئ', b: `${unitLabel(unit(t.unitId))} — ${t.title.slice(0, 60)}` }));
   S.contracts.forEach(c => { const left = (new Date(c.end) - now) / D; if (left <= 30) out.push({ k: 'c' + c.id + c.end, t: left < 0 ? 'عقد منتهي' : 'عقد ينتهي قريباً', b: `${unitLabel(unit(c.unitId))} — ${c.tenant} — ينتهي ${fmtD(c.end)}` }); });
   S.units.filter(u => u.status === 'vacant_check').forEach(u => { if (!u.lastCheck || now - u.lastCheck > 7 * D) out.push({ k: 'u' + u.id + (u.lastCheck || 0), t: 'تأخر مطابقة شقة شاغرة', b: unitLabel(u) }); });
@@ -521,6 +524,7 @@ function home() {
     <button class="act" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشاغر الجاهز + واتساب</small></button>
     <button class="act" style="grid-column:span 2;min-height:90px" onclick="view(marketingTeam)">${hexIc('pending')}<b>الحضور والانصراف</b><small>الموظفون، الدوام، مواقع العمل</small></button>
     <button class="act" style="grid-column:span 2;min-height:70px" onclick="view(siteCodeView)">${hexIc('pending')}<b>رمز الموقع المتغيّر</b><small>يُعرض للموظفين عند الحضور — يتجدد كل 30 ثانية</small></button>
+    ${hoHomeBtn()}
     ${hrBtn(true)}
     ${ME.attManager ? `<button class="act gold" style="grid-column:span 2;min-height:90px" onclick="openAttCenter()">${hexIc('vault', true)}<b>كشوف الحضور والانصراف</b><small>للمسؤول فقط — ${(S.attReports || []).filter(r => r.date === todayStr()).length} كشف اليوم</small></button>` : ''}
   </div>
@@ -1716,7 +1720,7 @@ window.siteCodeView = siteCodeView; window.myLog = myLog;
       (keys || []).forEach(k => { if (!pendingPhotos.includes(k)) pendingPhotos.push(k); });
       await kvSet('pendingPhotos', pendingPhotos);
     } else SNAP = snap;
-    ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks'].forEach(k => { if (!S[k]) S[k] = []; });
+    ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers'].forEach(k => { if (!S[k]) S[k] = []; });
     await kvSet('state', S);
     setInterval(() => { if (SESSION) sync(); }, 60000);
   } else if (!S) { S = seed(); await kvSet('state', S); }

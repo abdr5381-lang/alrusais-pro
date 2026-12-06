@@ -51,6 +51,7 @@ async function tenantHome() {
 
   <div class="tn-sum"><div><small>حالة العقد (#${esc(c.no)})</small><strong class="${left != null && left < 0 ? 'bad' : 'gold'}">${cState}</strong></div><div><small>الدفعة القادمة</small><strong>${pay}</strong></div></div>
 
+  ${hoTenantBanner(c)}
   <nav class="tn-tabs">${TB('maint', TN_IC.wrench, 'الصيانة')}${TB('inv', TN_IC.img, 'صور الجرد')}${TB('contract', TN_IC.doc, 'العقد')}</nav>
 
   <div class="tn-view" id="tv-maint" ${tnTab === 'maint' ? '' : 'hidden'}>
@@ -93,6 +94,7 @@ async function tenantHome() {
       <button id="tnSign" class="tn-gold" disabled onclick="tnSignContract()">توقيع واعتماد العقد إلكترونياً</button>`}
     </div>
   </section>
+  ${hoTenantList(c)}
   </div>
   </div>`;
   for (const im of document.querySelectorAll('.tn img[data-ph]')) { photoGet(im.dataset.ph).then(d => { if (d && im.isConnected) im.src = d; }); }

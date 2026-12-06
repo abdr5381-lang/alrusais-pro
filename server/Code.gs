@@ -5,7 +5,7 @@
  * (Execute as: Me — Who has access: Anyone)
  */
 
-var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks'];
+var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers'];
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var MAX_ACC = 35;    // متر — أضعف دقة GPS مقبولة عند الحضور
 var TOKEN_DAYS = 30;
@@ -359,6 +359,53 @@ ACTIONS.ticketQuote = function (req, s) {
   });
 };
 
+/* ===== التسليم والاستلام: محضر تسليم عقد جديد / إخلاء وحصر تلفيات، يعتمده المستأجر إلكترونياً ===== */
+function handoverStaff_(x, s) {
+  if (s.me.role === 'tech' || s.me.role === 'marketing') return { ok: false, error: 'غير مسموح' };
+  var cur = findRecord_('handovers', x.id);
+  if (cur && cur.status === 'signed') return { ok: false, error: 'المحضر موقّع من المستأجر ولا يمكن تعديله' };
+  if (x.deleted) return cur && cur.status !== 'signed' ? { ok: true, data: x.data } : { ok: false, error: 'غير مسموح' };
+  var d = x.data || {}, c = findRecord_('contracts', String(d.contractId || ''));
+  if (!c) return { ok: false, error: 'العقد غير موجود' };
+  var items = (d.items || []).slice(0, 60).map(function (it) {
+    var st = it.status === 'bad' || it.status === 'missing' ? it.status : 'ok', q = Math.max(1, Math.min(50, Math.round(Number(it.qty) || 1))), pr = Math.max(0, Number(it.price) || 0);
+    return { name: String(it.name || '').slice(0, 80), status: st, qty: q, price: pr, photo: it.photo ? String(it.photo).slice(0, 80) : null, note: String(it.note || '').slice(0, 200) };
+  });
+  var mode = d.mode === 'out' ? 'out' : 'in';
+  var total = mode === 'out' ? items.reduce(function (t, it) { return t + (it.status === 'ok' ? 0 : it.qty * it.price); }, 0) : 0;
+  return { ok: true, data: { id: x.id, contractId: c.id, unitId: c.unitId, mode: mode, by: cur ? cur.by : s.me.id, at: cur ? cur.at : Date.now(), updatedBy: s.me.id,
+    elec: String(d.elec || '').slice(0, 20), water: String(d.water || '').slice(0, 20), elecPhoto: d.elecPhoto ? String(d.elecPhoto).slice(0, 80) : null, waterPhoto: d.waterPhoto ? String(d.waterPhoto).slice(0, 80) : null,
+    items: items, total: Math.round(total * 100) / 100, deposit: Number(c.deposit) || 0, note: String(d.note || '').slice(0, 500), gps: d.gps || null,
+    status: d.status === 'draft' ? 'draft' : 'pending_sign', sentAt: cur && cur.sentAt ? cur.sentAt : Date.now(), disputes: cur ? (cur.disputes || []) : [] } };
+}
+ACTIONS.handoverSign = function (req, s) {
+  if (s.kind !== 'tenant') return { ok: false, error: 'غير مسموح' };
+  return locked_(function () {
+    var h = findRecord_('handovers', String(req.id || ''));
+    if (!h || h.contractId !== s.contractId || h.status === 'draft') return { ok: false, error: 'المحضر غير موجود' };
+    if (h.status === 'signed') return { ok: true, data: h };
+    if (!req.agree || !req.signature) return { ok: false, error: 'وقّع وأكّد الموافقة على المحضر' };
+    h.status = 'signed'; h.signedAt = Date.now(); h.signature = String(req.signature).slice(0, 80);
+    var w = [{ type: 'handovers', id: h.id, data: h }], c = findRecord_('contracts', h.contractId), u = findRecord_('units', h.unitId);
+    if (c && h.mode === 'in' && !c.received) { c.received = true; c.receivedAt = h.signedAt; c.receiptSignature = h.signature; c.signed = true; c.signedAt = c.signedAt || h.signedAt; w.push({ type: 'contracts', id: c.id, data: c }); }
+    if (c && h.mode === 'out') { c.vacated = true; c.vacatedAt = h.signedAt; c.damageTotal = h.total; w.push({ type: 'contracts', id: c.id, data: c }); if (u) { u.status = 'vacant_check'; w.push({ type: 'units', id: u.id, data: u }); } }
+    writeRecords_(w);
+    return { ok: true, data: h };
+  });
+};
+ACTIONS.handoverDispute = function (req, s) {
+  if (s.kind !== 'tenant') return { ok: false, error: 'غير مسموح' };
+  var note = String(req.note || '').trim().slice(0, 500);
+  if (!note) return { ok: false, error: 'اكتب سبب الاعتراض' };
+  return locked_(function () {
+    var h = findRecord_('handovers', String(req.id || ''));
+    if (!h || h.contractId !== s.contractId || h.status !== 'pending_sign') return { ok: false, error: 'المحضر غير متاح للاعتراض' };
+    h.status = 'disputed'; (h.disputes = h.disputes || []).push({ at: Date.now(), note: note, photo: req.photo ? String(req.photo).slice(0, 80) : null });
+    writeRecords_([{ type: 'handovers', id: h.id, data: h }]);
+    return { ok: true, data: h };
+  });
+};
+
 ACTIONS.pull = function (req, s) {
   var since = Number(req.since) || 0, rows = readRecords_().rows, now = Date.now();
   var changed = rows.filter(function (r) { return r.updatedAt > since; });
@@ -372,6 +419,7 @@ ACTIONS.pull = function (req, s) {
       if (r.type === 'buildings') return unit && r.id === unit.bId;
       if (r.type === 'inspections') return d && d.unitId === s.unitId && d.status === 'approved';
       if (r.type === 'tickets') return d && d.unitId === s.unitId && d.from === 'tenant';
+      if (r.type === 'handovers') return d && d.contractId === s.contractId && d.status !== 'draft';
       return r.type === 'config';
     };
   } else if (s.me.role === 'marketing') {
@@ -384,7 +432,7 @@ ACTIONS.pull = function (req, s) {
     };
   } else if (s.me.role === 'tech') {
     allow = function (r, d) {
-      if (r.type === 'attendance' || r.type === 'attReports') return false;
+      if (r.type === 'attendance' || r.type === 'attReports' || r.type === 'handovers') return false;
       if (r.type === 'attRequests' || r.type === 'spotChecks') return isApprover_(s.me) || (d && d.userId === s.me.id);
       if (r.type === 'payAdjust') return d && d.userId === s.me.id;
       if (r.type === 'tickets') return d && d.techId === s.me.id;
@@ -432,6 +480,9 @@ ACTIONS.push = function (req, s) {
       } else if (x.type === 'spotChecks') {
         var sp = spotCreate_(x, s);
         if (sp.ok) { x.data = sp.data; ok = true; } else { x.reason = sp.error; }
+      } else if (x.type === 'handovers') {
+        var hv = handoverStaff_(x, s);
+        if (hv.ok) { x.data = hv.data; ok = true; } else x.reason = hv.error;
       } else if (x.type === 'sites') {
         ok = !!(s.me.keyMaster || s.me.attManager);
       } else if (x.type === 'hrProfiles' || x.type === 'payAdjust') {
