@@ -46,13 +46,13 @@ function cMeta(c) {
 /* ---------- قسم العقود (الإدارة) ---------- */
 let ctTab = 'radar', ctKind = 'apartment', ctQ = '', ctMode = 'legacy', ctLedger = [], ctFile = null, ctF = { t: 'all', b: 'all', k: 'all', s: 'urgent' };
 function contractsCenter(tab) {
-  if (!ME || ME.role !== 'admin') return home();
+  if (!can('contracts')) return home();
   if (tab) ctTab = tab;
   const T = (k, l) => `<button class="${ctTab === k ? 'on' : ''}" onclick="contractsCenter('${k}')">${l}</button>`;
   let body = '';
   if (ctTab === 'create') body = ctCreate();
   else if (ctTab === 'taqbeel') body = ctTaqbeel();
-  else { ctTab = 'radar'; body = ctRadar(); }
+  else { ctTab = 'radar'; body = leadsBox() + ctRadar(); }
   $('#app').innerHTML = hdr('إدارة العقود والتقبيل') + `<div class="wrap tn-x">
     <div class="ho-head"><div>${LOGO('tn-logo')}</div><div class="sp"><b>شركة منصور عبدالمحسن الرصيص العقارية</b><small>إدارة العقود والتأجير والتقبيل</small></div></div>
     <div class="ct-tabs">${T('radar', '📋 العقود والتنبيهات')}${T('create', '+ إضافة / ترحيل')}${T('taqbeel', '⇄ تقبيل عقد')}</div>${body}</div>`;
@@ -148,7 +148,8 @@ window.ctIssue = async () => {
   const c = { id: uid(), no, kind: ctKind, unitId, tenant, idNo: v('c_id').trim(), phone, ejarNo: v('c_ejar').trim(), rent, vat, total: rent + vat, deposit: +v('c_dep') || 0, cycle: +v('c_cyc') || 1,
     start, end: L ? end : addDaysS(addMonths(start, dur), -1), extra: ex, terms: CTERMS[ctKind], paidInst: 0, signed: false, approved: false, issuedAt: Date.now(), issuedBy: ME.id, fileId };
   if (L) Object.assign(c, { legacy: true, approved: true, signed: true, received: true, paidMap: ctLedger.map(p => p.paid) });
-  S.contracts.push(c); const u = unit(unitId); if (u) u.status = 'rented';
+  S.contracts.push(c); const u = unit(unitId); if (u) { u.status = 'rented'; delete u.hold; }
+  const ld = window._lead; if (ld && ld.unitId === unitId) { window._lead = null; c.leadId = ld.id; leadPush(Object.assign({}, ld, { status: 'done', contractId: c.id, decidedBy: ME.id, decidedAt: Date.now() })); }
   await save(); if (CLOUD) sync(true);
   ctLedger = [];
   toast(L ? '✔ تم ترحيل العقد القائم وتفعيل حساب المستأجر' : 'تم إصدار العقد — أرسل للمستأجر رقم العقد ليدخل ويوقّع 🚀', 4500);
@@ -190,8 +191,8 @@ window.ctTqDo = async () => {
 };
 // --- رادار العقود والتنبيهات (فرز وبحث) ---
 function ctRadar() {
-  const all = S.contracts.filter(c => ctF.t === 'archive' ? !cActive(c) || c.renewedTo : cActive(c) && !(c.renewedTo && cDays(c) < 0));
-  const act = S.contracts.filter(c => cActive(c) && !c.renewedTo);
+  const all = S.contracts.filter(c => inScope((unit(c.unitId) || {}).bId)).filter(c => ctF.t === 'archive' ? !cActive(c) || c.renewedTo : cActive(c) && !(c.renewedTo && cDays(c) < 0));
+  const act = S.contracts.filter(c => cActive(c) && !c.renewedTo && inScope((unit(c.unitId) || {}).bId));
   const cnt = { exp: 0, soon: 0, safe: 0 }; act.forEach(c => { const m = cMeta(c).cat; cnt[m === 'expired' ? 'exp' : m]++; });
   const q = ctQ.trim();
   let L = all.filter(c => {
@@ -353,10 +354,10 @@ function contractDoc(id) {
   $('#app').innerHTML = hdr('وثيقة العقد') + `<div class="wrap tn-x">${contractPaper(c)}
     ${P.length && !c.transferred && !c.vacated && np && !np.all ? `<button class="btn grn" onclick="ctPaid('${c.id}')">✔ تسجيل سداد الدفعة ${np.idx} من ${np.n} (${money(np.amount)})</button>` : ''}
     ${P.some(p => p.paid) ? `<button class="btn sec" onclick="ctUnpaid('${c.id}')">↶ التراجع عن آخر دفعة مسددة</button>` : ''}
-    ${c.fileId ? `<button class="btn sec" onclick="ctOpenFile('${c.fileId}','عقد-${esc(c.no)}')">📎 نسخة العقد المرفقة</button>` : `<label class="btn sec" style="display:block;text-align:center">📎 إرفاق نسخة العقد (PDF أو صورة)<input type="file" accept="application/pdf,image/*" hidden onchange="ctAttachTo('${c.id}',this)"></label>`}
-    ${cActive(c) && !c.renewedTo ? `<button class="btn sec" onclick="ctRenew('${c.id}')">🔄 تجديد العقد لسنة</button>` : ''}
-    ${!(c.approved || c.signed) ? `<button class="btn sec" onclick="ctShare('${c.id}')">📲 إرسال رابط الدخول للمستأجر (واتساب)</button>` : ''}
-    <button class="btn sec" onclick="editC('${c.id}')">✎ تعديل بيانات العقد</button>
+    ${c.fileId ? `<button class="btn sec" onclick="ctOpenFile('${c.fileId}','عقد-${esc(c.no)}')">📎 نسخة العقد المرفقة</button>` : can('contracts') ? `<label class="btn sec" style="display:block;text-align:center">📎 إرفاق نسخة العقد (PDF أو صورة)<input type="file" accept="application/pdf,image/*" hidden onchange="ctAttachTo('${c.id}',this)"></label>` : ''}
+    ${cActive(c) && !c.renewedTo && can('contracts') ? `<button class="btn sec" onclick="ctRenew('${c.id}')">🔄 تجديد العقد لسنة</button>` : ''}
+    ${!(c.approved || c.signed) && can('contracts') ? `<button class="btn sec" onclick="ctShare('${c.id}')">📲 إرسال رابط الدخول للمستأجر (واتساب)</button>` : ''}
+    ${can('contracts') ? `<button class="btn sec" onclick="editC('${c.id}')">✎ تعديل بيانات العقد</button>` : ''}
     <button class="btn" onclick="typeof Android!=='undefined'?Android.printPdf('عقد-${esc(c.no)}'):print()">${ic('pdf')} حفظ PDF / طباعة</button></div>`;
   ctLoad();
 }
@@ -371,7 +372,7 @@ window.ctShare = id => {
   if (A && A.shareWhatsApp) A.shareWhatsApp(txt); else location.href = `https://wa.me/${ph}?text=${encodeURIComponent(txt)}`;
 };
 function ctHomeBtn() {
-  if (!ME || ME.role !== 'admin') return '';
+  if (!can('contracts')) return '';
   const w = S.contracts.filter(c => !(c.approved || c.signed || c.legacy) && cActive(c)).length;
   const late = S.contracts.filter(c => cActive(c) && (() => { const n = nextPayOf(c); return n && !n.paid && !n.all && n.date < todayStr(); })()).length;
   const urg = S.contracts.filter(c => cActive(c) && !c.renewedTo && cMeta(c).cat !== 'safe').length;

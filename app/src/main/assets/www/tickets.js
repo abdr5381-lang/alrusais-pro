@@ -127,7 +127,7 @@ window.tkQuote = d => tkAct('ticketQuote', { decision: d }).then(ok => { if (ok)
 let tkFilter = 'all';
 async function tkAdminList() {
   const seen = await tkSeenMap(), F = { all: () => true, open: t => t.status !== 'closed' && t.status !== 'cancelled', emergency: t => t.mtype === 'emergency' || t.priority === 'urgent', paid: t => t.mtype === 'paid', warranty: t => t.mtype === 'warranty', quote: t => t.status === 'quote', closed: t => t.status === 'closed' || t.status === 'cancelled' };
-  const L = S.tickets.filter(F[tkFilter] || F.all).sort((a, b) => (b.priority === 'urgent' && b.status !== 'closed') - (a.priority === 'urgent' && a.status !== 'closed') || tkLast(b) - tkLast(a));
+  const L = S.tickets.filter(t => inScope((unit(t.unitId) || {}).bId)).filter(F[tkFilter] || F.all).sort((a, b) => (b.priority === 'urgent' && b.status !== 'closed') - (a.priority === 'urgent' && a.status !== 'closed') || tkLast(b) - tkLast(a));
   const el = document.getElementById('tkList'); if (!el) return;
   el.innerHTML = `<div class="tn-chips">${[['all', 'الكل'], ['open', 'المفتوحة'], ['emergency', 'طارئة 🚨'], ['paid', 'مدفوعة 💳'], ['warranty', 'عقد جديد 🆕'], ['quote', 'بانتظار السعر'], ['closed', 'المغلقة']].map(([k, l]) => `<button class="${tkFilter === k ? 'on' : ''}" onclick="tkFilter='${k}';tkAdminList()">${l}</button>`).join('')}</div>
     ${L.map(t => tkCard(t, seen, true)).join('') || '<p class="muted center">لا توجد بلاغات</p>'}`;

@@ -30,11 +30,11 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.7 — ترحيل العقود ورادار التنبيهات';
+const APP_VERSION = '3.8 — المسميات الوظيفية والصلاحيات';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
-const MERGE_COLS = COLS.concat(['attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
+const MERGE_COLS = COLS.concat(['attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers', 'leads']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
 let SESSION = null, SNAP = {}, syncing = false, syncTimer = null, pendingPhotos = [], lastSyncOk = 0;
 
 let TIME_ANCHOR = null; // مرساة وقت الخادم (ساعة رتيبة لا يغيّرها المستخدم)
@@ -293,7 +293,7 @@ function hdr(title, back = true) {
   return `<div class="hdr">${back && stack.length > 1 ? `<button class="ib" onclick="appBack()">${ic('back')}</button>` : LOGO('hlogo')}
     <div class="who"><b>${esc(title || 'شركة منصور عبدالمحسن الرصيص العقارية')}</b><small>${who}</small></div>
     ${ME && !['tech', 'marketing'].includes(ME.role) ? `<button class="ib" id="sync" onclick="syncNow()"></button><button class="ib" onclick="showNotifs()">${ic('bell')}${n ? `<span class="badge">${n}</span>` : ''}</button>` : ''}
-    <button class="ib" onclick="logout()">${ic('logout')}</button></div>${ME && ME.role === 'admin' ? `<div class="hdr2"><button class="tb" onclick="openSettings('b')">${ic('settings')} الإعدادات</button>${ME.keyMaster ? `<button class="tb" onclick="openSettings('s')">${ic('users')} المستخدمون</button>` : ''}</div>` : ''}`;
+    <button class="ib" onclick="logout()">${ic('logout')}</button></div>${ME && ME.role === 'admin' && can('settings') ? `<div class="hdr2"><button class="tb" onclick="openSettings('b')">${ic('settings')} الإعدادات</button>${ME.keyMaster ? `<button class="tb" onclick="openSettings('s')">${ic('users')} المستخدمون</button>` : ''}</div>` : ''}`;
 }
 function renderHeaderSync() {
   const b = $('#sync'); if (!b) return;
@@ -341,7 +341,7 @@ function loginBusy(on) { const b = document.getElementById('lgo'); if (!b) retur
 async function enterApp() {
   stack = [];
   if (ME.mustChange) return firstChange(ME);
-  view(ME.role === 'tech' ? techHome : ME.role === 'marketing' ? marketingHome : home);
+  goLanding(ME);
   setTimeout(pushAlerts, 800);
 }
 async function cloudLogin(un, pw) {
@@ -390,7 +390,7 @@ async function refreshAfterSync() {
   const who = ME && ME.id;
   const ok = await sync(true).catch(() => false);
   const busy = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-  if (!ok || !ME || ME.id !== who || busy || stack.length > 1 || document.querySelector('.modal') || $('#overlay').style.display === 'block') return;
+  if (!ok || !ME || ME.id !== who || busy || stack.length > (stack[0] && stack[0][0] === home && stack.length === 2 && window._landed ? 2 : 1) || document.querySelector('.modal') || $('#overlay').style.display === 'block') return;
   ME = S.users.find(u => u.id === who) || ME;
   const top = stack[stack.length - 1]; if (top) top[0](...top[1]);
 }
@@ -434,7 +434,7 @@ function firstChange(u) {
       m.remove(); toast('تم حفظ رموزك ✅'); enterApp(); return refreshAfterSync();
     }
     u.pin = a; if (u.vault) u.vaultPin = v; u.mustChange = false;
-    await save(); m.remove(); toast('تم حفظ رموزك'); view(u.role === 'tech' ? techHome : u.role === 'marketing' ? marketingHome : home);
+    await save(); m.remove(); toast('تم حفظ رموزك'); goLanding(u);
   };
 }
 window.tenantCloud = async () => {
@@ -511,19 +511,22 @@ function modal(html) { const m = document.createElement('div'); m.className = 'm
 function home() {
   const U = S.units, tot = U.length, ready = U.filter(u => u.status === 'vacant_ready').length, maint = U.filter(u => u.status === 'maint').length, pend = S.inspections.filter(i => i.status === 'pending').length;
   $('#app').innerHTML = hdr('شركة منصور الرصيص', false) + `<div class="wrap">
-  <div class="kpis">
+  ${ME.keyMaster ? `<button class="act gold" style="width:100%;min-height:70px;margin-bottom:12px" onclick="view(rbacCenter)">${hexIc('users', true)}<b>الموارد البشرية والصلاحيات</b><small>إضافة موظف بمسمى وظيفي • شاشة دخول تلقائية • صلاحيات ونطاق العمائر</small></button>` : ''}
+  ${can('dash') ? `<div class="kpis">
     <div class="kpi" onclick="view(unitList,'all')">${ic('units','kic')}<div class="n">${tot}</div><div class="l">إجمالي الوحدات</div></div>
     <div class="kpi" onclick="view(unitList,'vacant_ready')">${ic('ready','kic')}<div class="n">${ready}</div><div class="l">شقق شاغرة جاهزة · ${tot ? Math.round(ready / tot * 100) : 0}%</div></div>
     <div class="kpi" onclick="view(unitList,'maint')">${ic('tools','kic')}<div class="n">${maint}</div><div class="l">تحت الصيانة / التأهيل</div></div>
     <div class="kpi" onclick="view(pendingList)">${ic('pending','kic')}<div class="n">${pend}</div><div class="l">مطابقات بانتظار الاعتماد</div></div>
-  </div>
+  </div>` : ''}
   <div class="grid">
-    <button class="act" onclick="view(fieldStart)">${hexIc('field')}<b>بدء مطابقة ميدانية</b><small>الجرد الإلزامي — العمائر القريبة</small></button>
-    <button class="act gold" onclick="openVault()">${hexIc('vault', true)}<b>خزنة الجرد والأصول</b><small>قفل البصمة — 3 أشخاص فقط</small></button>
-    <button class="act" onclick="view(maintAdmin)">${hexIc('maint')}<b>الصيانة والبلاغات</b><small>أوامر العمل وحالة الإنجاز</small></button>
-    <button class="act" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشاغر الجاهز + واتساب</small></button>
-    <button class="act" style="grid-column:span 2;min-height:90px" onclick="view(marketingTeam)">${hexIc('pending')}<b>الحضور والانصراف</b><small>الموظفون، الدوام، مواقع العمل</small></button>
-    <button class="act" style="grid-column:span 2;min-height:70px" onclick="view(siteCodeView)">${hexIc('pending')}<b>رمز الموقع المتغيّر</b><small>يُعرض للموظفين عند الحضور — يتجدد كل 30 ثانية</small></button>
+    ${can('units') ? `<button class="act" onclick="view(fieldStart)">${hexIc('field')}<b>بدء مطابقة ميدانية</b><small>الجرد الإلزامي — العمائر القريبة</small></button>` : ''}
+    ${ME.vault ? `<button class="act gold" onclick="openVault()">${hexIc('vault', true)}<b>خزنة الجرد والأصول</b><small>قفل البصمة — 3 أشخاص فقط</small></button>` : ''}
+    ${can('maint') ? `<button class="act" onclick="view(maintAdmin)">${hexIc('maint')}<b>الصيانة والبلاغات</b><small>أوامر العمل وحالة الإنجاز</small></button>` : ''}
+    ${can('field') ? `<button class="act" onclick="view(fieldRadar)">${hexIc('field')}<b>رادار المعاينات الميدانية</b><small>الشواغر القريبة (GPS) والحجز المبدئي</small></button>` : ''}
+    ${can('collect') && !can('contracts') || can('collect') && Array.isArray(ME.perms) ? `<button class="act" onclick="view(collectView)">${hexIc('pending')}<b>التحصيل وجدولة الدفعات</b><small>المتأخرات والتذكيرات وتسجيل السداد</small></button>` : ''}
+    ${can('leasing') ? `<button class="act" onclick="view(leasing)">${hexIc('lease')}<b>بوابة التأجير والإعلانات</b><small>الشاغر الجاهز + واتساب</small></button>` : ''}
+    ${!Array.isArray(ME.perms) || ME.keyMaster ? `<button class="act" style="grid-column:span 2;min-height:90px" onclick="view(marketingTeam)">${hexIc('pending')}<b>الحضور والانصراف</b><small>الموظفون، الدوام، مواقع العمل</small></button>
+    <button class="act" style="grid-column:span 2;min-height:70px" onclick="view(siteCodeView)">${hexIc('pending')}<b>رمز الموقع المتغيّر</b><small>يُعرض للموظفين عند الحضور — يتجدد كل 30 ثانية</small></button>` : ''}
     ${ctHomeBtn()}
     ${hoHomeBtn()}
     ${hrBtn(true)}
@@ -794,7 +797,7 @@ window.closeTicket = async id => {
 
 /* ================= المسار الرابع: التأجير والمستأجرين ================= */
 async function leasing() {
-  const L = S.units.filter(u => u.status === 'vacant_ready');
+  const L = S.units.filter(u => u.status === 'vacant_ready' && inScope(u.bId));
   $('#app').innerHTML = hdr('بوابة التأجير والإعلانات') + `<div class="wrap">${L.map(u => { const b = bld(u.bId); return `<div class="card">
    <div id="lp_${u.id}" style="height:170px;border-radius:10px;background:#0a1328;display:flex;align-items:center;justify-content:center" class="muted">لا توجد صورة معتمدة</div>
    <h3>${esc(b.name)} — شقة ${esc(u.no)}</h3><div class="muted">حي ${esc(b.district)} · ${esc(u.type)} · ${money(u.rent)} سنوياً</div>
@@ -829,7 +832,7 @@ function settings(tab = 'b') {
     `<button class="btn" onclick="editB()">+ إضافة عمارة</button>`;
   if (tab === 'u') body = `<div class="units">${S.units.map(u => `<button class="u st-${u.status}" onclick="editU('${u.id}')">${esc(u.no)}<small>${esc(bld(u.bId).name.slice(0, 12))}</small></button>`).join('')}</div>`;
   if (tab === 'c') body = `<button class="btn" onclick="editC()">+ إدخال عقد جديد</button>` + S.contracts.map(c => `<div class="card" onclick="editC('${c.id}')"><b>عقد ${esc(c.no)} — ${esc(c.tenant)}</b><div class="muted">${esc(unitLabel(unit(c.unitId)))} · ينتهي ${fmtD(c.end)} · ${c.approved || c.signed ? 'العقد معتمد ✅' : 'العقد غير معتمد'} · ${c.received || c.signed ? 'تم الاستلام ✅' : 'لم يُستلم'}${(c.receiptNotes || []).length ? ` · <span style="color:#e0a040">📝 ${c.receiptNotes.length} ملاحظة استلام</span>` : ''}</div></div>`).join('');
-  if (tab === 's') body = (CLOUD ? `<div class="card" id="srvcard"><b>🖥 الخادم</b><div class="muted" id="srvinfo">اضغط «فحص» لمعرفة الإصدار</div><div class="row" style="gap:8px;margin-top:8px"><button class="btn sm sec sp" onclick="serverCheck()">فحص التحديثات</button><button class="btn sm sp" onclick="serverUpdate()">تحديث الخادم</button></div></div>` : '') + `<div class="row" style="margin-bottom:8px"><span class="muted sp">صلاحية الخزنة: ${S.users.filter(u => u.vault).length} من ${S.vaultLimit || 3}</span><button class="btn sm sec" onclick="setVaultLimit()">تغيير الحد</button></div>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.attManager ? ' · 📋 مسؤول الحضور' : ''}${u.payroll ? ' · 💰 الرواتب' : ''}${(u.approvals || []).length ? ' · ✅ معتمد طلبات' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
+  if (tab === 's') body = (CLOUD ? `<div class="card" id="srvcard"><b>🖥 الخادم</b><div class="muted" id="srvinfo">اضغط «فحص» لمعرفة الإصدار</div><div class="row" style="gap:8px;margin-top:8px"><button class="btn sm sec sp" onclick="serverCheck()">فحص التحديثات</button><button class="btn sm sp" onclick="serverUpdate()">تحديث الخادم</button></div></div>` : '') + `<button class="btn gold" style="margin-bottom:10px" onclick="view(rbacCenter)">👥 الموارد البشرية والصلاحيات (المسميات الوظيفية)</button><div class="row" style="margin-bottom:8px"><span class="muted sp">صلاحية الخزنة: ${S.users.filter(u => u.vault).length} من ${S.vaultLimit || 3}</span><button class="btn sm sec" onclick="setVaultLimit()">تغيير الحد</button></div>` + S.users.map(u => `<div class="card" onclick="editUser('${u.id}')"><b>${esc(u.name)}</b><div class="muted">${esc(u.user)} · ${esc(u.title || ROLES[u.role])}${u.vault ? ' · 🔐 خزنة' : ''}${u.attManager ? ' · 📋 مسؤول الحضور' : ''}${u.payroll ? ' · 💰 الرواتب' : ''}${(u.approvals || []).length ? ' · ✅ معتمد طلبات' : ''}${u.deviceId ? ' · جهاز مربوط' : ''}</div></div>`).join('') + `<button class="btn" onclick="editUser()">+ مستخدم جديد</button>`;
   if (tab === 'p') body = `<div class="card"><table>${S.custody.map((n, i) => `<tr><td>${esc(n)}</td><td style="width:110px"><input type="number" value="${S.prices[n] || 0}" onchange="S.prices['${n.replace(/'/g, '')}']=+this.value;save()"></td></tr>`).join('')}</table></div>
     <div class="row"><input id="newc" placeholder="بند عهدة جديد"><button class="btn sm" onclick="addCustody()">إضافة</button></div>`;
   $('#app').innerHTML = hdr('الإعدادات') + `<div class="wrap"><div class="tabs" style="flex-wrap:wrap">${T('b', 'العمائر')}${T('u', 'الوحدات')}${T('c', 'العقود')}${ME.keyMaster ? T('s', 'المستخدمون') : ''}${T('p', 'الأسعار')}</div>${body}</div>`;
@@ -1721,7 +1724,7 @@ window.siteCodeView = siteCodeView; window.myLog = myLog;
       (keys || []).forEach(k => { if (!pendingPhotos.includes(k)) pendingPhotos.push(k); });
       await kvSet('pendingPhotos', pendingPhotos);
     } else SNAP = snap;
-    ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers'].forEach(k => { if (!S[k]) S[k] = []; });
+    ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers', 'leads'].forEach(k => { if (!S[k]) S[k] = []; });
     await kvSet('state', S);
     setInterval(() => { if (SESSION) sync(); }, 60000);
   } else if (!S) { S = seed(); await kvSet('state', S); }

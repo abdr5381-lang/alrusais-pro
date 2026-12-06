@@ -339,3 +339,23 @@ h2 .i{width:22px;height:22px;vertical-align:-4px}
 .ct-acts{display:flex;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid var(--bd)}
 .ct-acts button{flex:1;padding:8px 4px;border-radius:8px;border:1px solid var(--bd);background:#0a1329;color:#e2e8f0;font-size:11.5px;font-weight:700;font-family:inherit}
 .ct-acts .gold{border-color:rgba(212,175,55,.45);color:var(--gl)}.ct-acts .wa{border-color:rgba(52,211,153,.4);color:#34d399}
+/* الصلاحيات والمسوق الميداني */
+.rb-scope{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.rb-scope label{display:flex;align-items:center;gap:5px;background:#070d1d;border:1px solid var(--bd);border-radius:8px;padding:5px 9px;font-size:12px;color:#cbd5e1}
+.rb-scope input{width:auto;margin:0;accent-color:#d4af37}
+.rb-route{background:rgba(16,185,129,.1);border:1px solid rgba(52,211,153,.35);border-radius:12px;padding:11px;margin-bottom:12px}
+.rb-route b{display:block;font-size:12.5px;color:#34d399}.rb-route small{display:block;font-size:11.5px;color:var(--mt);margin-top:4px}.rb-route small.gold{color:var(--gl)}.rb-route small.ok{color:#6ee7b7}
+.rb-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.rb-chips button{background:#070d1d;border:1px solid var(--bd);color:#94a3b8;padding:5px 9px;border-radius:8px;font-size:11.5px;font-family:inherit}
+.rb-chips button.on{border-color:#34d399;color:#6ee7b7;background:rgba(16,185,129,.14)}
+.rb-card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:13px;margin-bottom:10px;color:#fff}
+.rb-badge{padding:3px 9px;border-radius:20px;font-size:11px;font-weight:800;background:var(--gdim);color:var(--gl);border:1px solid rgba(212,175,55,.3);white-space:nowrap;flex:none}
+.rb-land{font-size:11.5px;color:#34d399;background:rgba(16,185,129,.08);padding:6px 9px;border-radius:8px}
+.rb-li{padding:7px 10px;background:#070d1d;border-radius:8px;margin-bottom:6px;font-size:12.5px}
+.rb-lock{background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.35);border-radius:12px;padding:11px;font-size:11.5px;color:#fca5a5}
+.fr-unit{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--bd);font-size:13px}
+.fr-acts{display:flex;gap:4px;flex:none}
+.fr-acts button{padding:6px 8px;border-radius:8px;border:1px solid var(--bd);background:#0a1329;color:#e2e8f0;font-size:11px;font-weight:700;font-family:inherit}
+.fr-acts button.gold{border-color:rgba(212,175,55,.45);color:var(--gl)}
+.tn-x .warn{color:#fcd34d}
+.btn.gold{background:linear-gradient(135deg,#e6c665,#d4af37);color:#0b1326}

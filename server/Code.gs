@@ -5,7 +5,7 @@
  * (Execute as: Me — Who has access: Anyone)
  */
 
-var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers'];
+var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers', 'leads'];
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var MAX_ACC = 35;    // متر — أضعف دقة GPS مقبولة عند الحضور
 var TOKEN_DAYS = 30;
@@ -406,6 +406,22 @@ ACTIONS.handoverDispute = function (req, s) {
   });
 };
 
+function permOk_(me, x) {
+  var P = me.perms;
+  if (me.keyMaster || !Array.isArray(P)) return true; // المستخدمون القدامى بلا مصفوفة صلاحيات: كما كانوا
+  var has = function () { for (var i = 0; i < arguments.length; i++) if (P.indexOf(arguments[i]) >= 0) return true; return false; };
+  switch (x.type) {
+    case 'contracts': return has('contracts', 'collect');
+    case 'config': return x.id === 'hr' || has('settings');
+    case 'inspections': return has('units', 'handover');
+    case 'handovers': return has('handover');
+    case 'tickets': return me.role === 'tech' || has('maint');
+    case 'buildings': return has('settings', 'contracts');
+    case 'leads': return has('field', 'leasing', 'contracts');
+    default: return true;
+  }
+}
+
 ACTIONS.pull = function (req, s) {
   var since = Number(req.since) || 0, rows = readRecords_().rows, now = Date.now();
   var changed = rows.filter(function (r) { return r.updatedAt > since; });
@@ -511,6 +527,8 @@ ACTIONS.push = function (req, s) {
       } else {
         ok = true;
       }
+      // صلاحيات المسمى الوظيفي (RBAC): تُقيّد ما يكتبه الموظف حسب الأقسام المفعّلة له
+      if (ok && s.kind === 'staff' && !permOk_(s.me, x)) { ok = false; x.reason = 'هذا القسم غير مفعّل في صلاحياتك'; }
       // محادثة البلاغ وعرض السعر تُعدَّل عبر الخادم فقط — لا تُمسح بنسخة قديمة من جوال
       if (ok && x.type === 'tickets' && s.kind === 'staff' && x.data) {
         var ct = findRecord_('tickets', x.id);

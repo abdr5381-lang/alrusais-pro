@@ -15,11 +15,11 @@ function ejStrip(c) {
 function ejBar(c, ref) {
   return `<div class="ej-bar"><div><span>العقد:</span> <b>${ejNo(c) ? '✔ مسجّل في إيجار #' + esc(ejNo(c)) : esc(c.no || '—')}</b></div><div><span>المرجع:</span> <b>${esc(ref)}</b></div></div>`;
 }
-const canHO = () => !!(ME && ME.role !== 'tech' && ME.role !== 'marketing');
+const canHO = () => !!(ME && ME.role !== 'tech' && ME.role !== 'marketing' && can('handover'));
 let hoTab = 'in';
 
 function hoLists() {
-  const C = S.contracts.filter(c => c.start || c.end);
+  const C = S.contracts.filter(c => (c.start || c.end) && inScope((unit(c.unitId) || {}).bId));
   const inL = C.filter(c => c.start && !c.vacated && !c.transferred && !c.legacy && !c.renewedFrom && hoDays(c.start) <= 14 && hoDays(c.start) >= -45 && !hoOf(c.id, 'in')).map(c => {
     const d = hoDays(c.start); return { c, mode: 'in', alert: d > 0 ? `عقد جديد يبدأ بعد ${d} يوم • جهّز التسليم` : d === 0 ? 'عقد جديد يبدأ اليوم • جاهز للتسليم' : `بدأ العقد منذ ${-d} يوم • لم يُسلَّم بمحضر` };
   });
