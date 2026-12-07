@@ -5,7 +5,9 @@ import type { Listing } from "../../lib/types";
 import { Spinner, useAsync } from "../../components/ui";
 import RequestForm from "../../components/RequestForm";
 import ListingCard from "../../components/ListingCard";
-import { IDoc, IShield, ISearch, IWrench } from "../../components/icons";
+import { IDoc, IMail, IPhone, IShield, ISearch, IWrench } from "../../components/icons";
+import { useTitle } from "../../lib/useTitle";
+import { COMPANY as C } from "../../lib/company";
 
 export { default as ListingCard } from "../../components/ListingCard";
 
@@ -42,6 +44,7 @@ const steps = [
 ];
 
 export default function Home() {
+  useTitle();
   const { data, loading } = useAsync(async () => {
     const r = await supabase.from("public_listings").select("*").order("updated_at", { ascending: false }).limit(60);
     return (r.data ?? []) as Listing[];
@@ -56,7 +59,7 @@ export default function Home() {
           <path d="M200 40V380" strokeOpacity=".15" />
         </svg>
         <div className="hero-in relative mx-auto max-w-6xl px-4 pb-14 pt-14 sm:pb-20 sm:pt-24">
-          <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-gold/30 px-4 py-1.5 text-[13px] font-medium text-gold"><span className="h-1.5 w-1.5 rounded-full bg-gold" />إدارة وتأجير عقارات في الرياض</p>
+          <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-gold/30 px-4 py-1.5 text-[13px] font-medium text-gold"><span className="h-1.5 w-1.5 rounded-full bg-gold" />شقق ومعارض للإيجار في الرياض</p>
           <h1 className="max-w-3xl font-display text-[34px] font-extrabold leading-[1.35] text-ivory sm:text-6xl sm:leading-[1.3]">سكنك القادم في الرياض، بإدارة تثق بها</h1>
           <p className="mt-5 max-w-xl text-base leading-8 text-slate-300 sm:text-lg">شقق مُدارة باحترافية: عقد واضح، وصيانة تُتابَع حتى تُغلق، ومحضر تسليم مصوّر يحفظ حقك.</p>
           <div className="mt-9"><SearchPanel districts={districts} /></div>
@@ -113,6 +116,18 @@ export default function Home() {
         <div className="lg:pt-6">
           <h2 className="font-display text-2xl font-bold leading-snug text-ivory sm:text-3xl">أخبرنا ما تبحث عنه</h2>
           <p className="mt-4 max-w-md leading-8 text-slate-300">املأ النموذج وسيتصل بك أحد موظفينا لتأكيد موعد المعاينة أو شرح خطوات الاستئجار. لا حاجة لإنشاء حساب.</p>
+          <div className="mt-8 max-w-md divide-y divide-white/10 rounded-3xl border border-white/10">
+            {C.phones.map((p) => (
+              <a key={p.tel} href={`tel:${p.tel}`} className="flex items-center justify-between px-5 py-4 transition hover:bg-white/5">
+                <span className="flex items-center gap-3 text-sm text-slate-400"><IPhone className="h-5 w-5 text-gold" />{p.label}</span>
+                <span dir="ltr" className="font-display text-lg font-bold text-ivory">{p.show}</span>
+              </a>
+            ))}
+            <a href={`mailto:${C.email}`} className="flex items-center justify-between gap-3 px-5 py-4 transition hover:bg-white/5">
+              <span className="flex items-center gap-3 text-sm text-slate-400"><IMail className="h-5 w-5 text-gold" />البريد</span>
+              <span dir="ltr" className="break-all text-sm font-semibold text-ivory">{C.email}</span>
+            </a>
+          </div>
         </div>
         <RequestForm title="طلب معاينة أو استئجار" />
       </section>

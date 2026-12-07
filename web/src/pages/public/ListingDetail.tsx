@@ -4,6 +4,7 @@ import { supabase } from "../../lib/supabase";
 import { sar } from "../../lib/format";
 import type { Listing } from "../../lib/types";
 import { PublicImage, Spinner, useAsync } from "../../components/ui";
+import { useTitle } from "../../lib/useTitle";
 import RequestForm from "../../components/RequestForm";
 import { Placeholder } from "../../components/ListingCard";
 import { IArea, IBed, IBuilding, IChev, IFloor, IPin, IShare } from "../../components/icons";
@@ -15,6 +16,7 @@ export default function ListingDetail() {
     return (r.data as Listing | null) ?? null;
   }, [id]);
   const [i, setI] = useState(0);
+  useTitle(l?.title);
   if (loading) return <Spinner />;
   if (!l) return (
     <div className="mx-auto max-w-md px-4 py-24 text-center">

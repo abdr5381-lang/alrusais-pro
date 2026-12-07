@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { IClose, IMenu } from "./icons";
+import { IClose, IMail, IMenu, IPhone } from "./icons";
+import { COMPANY as C } from "../lib/company";
 
 const COMPANY = "شركة منصور عبدالمحسن الرصيص العقارية";
 const links: [string, string, boolean?][] = [["/", "الرئيسية", true], ["/listings", "الشقق المتاحة"], ["/tenant", "بوابة المستأجر"]];
@@ -31,13 +32,14 @@ export default function PublicLayout() {
           <nav className="border-t border-white/10 bg-ink px-4 pb-4 pt-2 md:hidden" aria-label="التنقل الرئيسي">
             {links.map(([to, label, end]) => <NavLink key={to} to={to} end={end} className={({ isActive }) => `block border-b border-white/5 py-3.5 text-base font-medium ${isActive ? "text-gold" : "text-slate-200"}`}>{label}</NavLink>)}
             <a href="/#request" className="pbtn mt-4 w-full" onClick={() => setOpen(false)}>اطلب معاينة</a>
+            <a href={`tel:${C.phones[0].tel}`} className="pbtn-line mt-3 w-full"><IPhone className="h-5 w-5" />اتصل الآن <span dir="ltr">{C.phones[0].show}</span></a>
           </nav>
         )}
       </header>
       <main><Outlet /></main>
       <footer className="mt-24 border-t border-white/10 bg-deep">
         <div className="frieze" />
-        <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 md:grid-cols-[1.4fr_1fr_1fr]">
+        <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 md:grid-cols-[1.4fr_1fr_1.2fr]">
           <div>
             <div className="flex items-center gap-3">
               <span className="grid h-11 w-11 place-items-center rounded-xl border border-gold/60 font-display text-xl font-extrabold text-gold">ر</span>
@@ -54,8 +56,12 @@ export default function PublicLayout() {
             </ul>
           </div>
           <div>
-            <div className="mb-3 font-display text-sm font-bold text-ivory">المقر</div>
-            <p className="text-sm leading-7 text-slate-400">الرياض، المملكة العربية السعودية</p>
+            <div className="mb-3 font-display text-sm font-bold text-ivory">تواصل معنا</div>
+            <ul className="space-y-2 text-sm text-slate-400">
+              {C.phones.map((p) => <li key={p.tel}><a className="inline-flex items-center gap-2 hover:text-gold" href={`tel:${p.tel}`}><IPhone className="h-4 w-4 text-gold" /><span dir="ltr">{p.show}</span></a></li>)}
+              <li><a className="inline-flex items-center gap-2 break-all hover:text-gold" href={`mailto:${C.email}`}><IMail className="h-4 w-4 shrink-0 text-gold" /><span dir="ltr">{C.email}</span></a></li>
+              <li className="pt-1">الرياض، المملكة العربية السعودية</li>
+            </ul>
             <Link to="/admin" className="mt-4 inline-block text-xs text-slate-500 hover:text-gold">دخول الموظفين</Link>
           </div>
         </div>

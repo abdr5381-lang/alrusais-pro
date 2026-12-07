@@ -17,3 +17,5 @@ export const IMenu = mk(<path d="M4 7h16M4 12h16M4 17h16" />);
 export const IClose = mk(<path d="M6 6l12 12M18 6 6 18" />);
 export const IShare = mk(<><circle cx="6" cy="12" r="2.500" /><circle cx="18" cy="6" r="2.500" /><circle cx="18" cy="18" r="2.500" /><path d="m8.200 10.800 7.600-3.600M8.200 13.200l7.600 3.600" /></>);
 export const ISearch = mk(<><circle cx="11" cy="11" r="6.500" /><path d="m20 20-4-4" /></>);
+export const IPhone = mk(<path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z" />);
+export const IMail = mk(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>);

@@ -3,9 +3,11 @@ import { useSearchParams } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 import type { Listing } from "../../lib/types";
 import { Spinner, useAsync } from "../../components/ui";
+import { useTitle } from "../../lib/useTitle";
 import ListingCard from "../../components/ListingCard";
 
 export default function Listings() {
+  useTitle("الشقق المتاحة للإيجار في الرياض");
   const { data, loading, error } = useAsync(async () => {
     const r = await supabase.from("public_listings").select("*").limit(500);
     if (r.error) throw r.error;
