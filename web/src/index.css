@@ -2,6 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
+:root { --ink: 7 13 28; --deep: 10 18 38; --panel: 15 25 48; --ivory: 244 236 216; }
 @layer base {
   html { scroll-behavior: smooth; }
   body { @apply min-h-screen overflow-x-hidden antialiased; }
@@ -9,7 +10,7 @@
   label { @apply mb-1 block text-sm text-slate-400; }
 }
 @layer components {
-  .btn { @apply inline-flex items-center justify-center rounded-xl bg-gold px-5 py-2.5 font-bold text-ink transition hover:bg-gold-soft disabled:opacity-50; }
+  .btn { @apply inline-flex items-center justify-center rounded-xl bg-gold px-5 py-2.5 font-bold text-navy transition hover:bg-gold-soft disabled:opacity-50; }
   .btn-ghost { @apply inline-flex items-center justify-center rounded-xl border border-gold px-5 py-2.5 font-bold text-gold transition hover:bg-gold/10 disabled:opacity-50; }
   .card { @apply rounded-2xl border border-line bg-panel p-4; }
   .chip { @apply inline-block rounded-full border border-line px-2.5 py-0.5 text-xs text-slate-300; }
@@ -25,7 +26,7 @@
   .font-display { font-family: "Noto Kufi Arabic", "IBM Plex Sans Arabic", sans-serif; }
   .frieze { height: 18px; background-repeat: repeat-x; background-size: 36px 18px;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='18' viewBox='0 0 36 18'%3E%3Cpath d='M0 18 9 0l9 18M18 18 27 0l9 18' fill='none' stroke='%23D4AF37' stroke-opacity='.45' stroke-width='1.2'/%3E%3C/svg%3E"); }
-  .pbtn { @apply inline-flex items-center justify-center gap-2 rounded-full bg-gold px-6 py-3 text-[15px] font-semibold text-ink transition hover:bg-gold-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold disabled:opacity-50; }
+  .pbtn { @apply inline-flex items-center justify-center gap-2 rounded-full bg-gold px-6 py-3 text-[15px] font-semibold text-navy transition hover:bg-gold-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold disabled:opacity-50; }
   .pbtn-line { @apply inline-flex items-center justify-center gap-2 rounded-full border border-white/25 px-6 py-3 text-[15px] font-semibold text-ivory transition hover:border-gold hover:text-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold; }
   .fld { @apply w-full rounded-xl border border-white/15 bg-deep px-4 py-3 text-[15px] text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-gold focus:ring-2 focus:ring-gold/25; }
   .flab { @apply mb-1.5 block text-[13px] font-medium text-slate-400; }
@@ -37,3 +38,31 @@
   .hero-in > *:nth-child(3) { animation-delay: .16s; }
   .hero-in > *:nth-child(4) { animation-delay: .26s; }
 }
+
+/* ===== الثيم الفاتح (الواجهة العامة وبوابة المستأجر) ===== */
+.theme-light { --ink: 255 255 255; --deep: 244 245 248; --panel: 250 250 252; --ivory: 10 21 48; color-scheme: light; }
+.theme-light .text-slate-100 { color: #0A1530; }
+.theme-light .text-slate-200 { color: #1d2740; }
+.theme-light .text-slate-300 { color: #3a455f; }
+.theme-light .text-slate-400 { color: #566077; }
+.theme-light .text-slate-500 { color: #6f788c; }
+.theme-light .text-slate-600 { color: #8a93a5; }
+.theme-light .placeholder\:text-slate-500::placeholder, .theme-light ::placeholder { color: #8a93a5; }
+.theme-light .text-gold, .theme-light .hover\:text-gold:hover { color: #8A6A10; }
+.theme-light .text-gold\/50 { color: rgba(138,106,16,.55); }
+.theme-light .text-gold\/70 { color: rgba(138,106,16,.7); }
+.theme-light .border-white\/5 { border-color: rgba(10,21,48,.06); }
+.theme-light .border-white\/10, .theme-light .border-line { border-color: rgba(10,21,48,.11); }
+.theme-light .border-white\/15 { border-color: rgba(10,21,48,.16); }
+.theme-light .border-white\/25 { border-color: rgba(10,21,48,.3); }
+.theme-light .divide-white\/10 > :not([hidden]) ~ :not([hidden]) { border-color: rgba(10,21,48,.11); }
+.theme-light .bg-white\/10 { background-color: rgba(10,21,48,.07); }
+.theme-light .hover\:bg-white\/5:hover { background-color: rgba(10,21,48,.04); }
+.theme-light .text-red-300 { color: #b42318; }
+.theme-light .text-emerald-300 { color: #067647; }
+.theme-light .text-sky-300 { color: #0b5cad; }
+.theme-light input, .theme-light select, .theme-light textarea { background-color: #fff; color: #0A1530; border-color: rgba(10,21,48,.18); }
+.theme-light .fld { background-color: #fff; }
+.theme-light .card, .theme-light .chip { border-color: rgba(10,21,48,.11); }
+.theme-light .card { background: #fff; box-shadow: 0 1px 2px rgba(10,21,48,.05); }
+.theme-light .frieze { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='18' viewBox='0 0 36 18'%3E%3Cpath d='M0 18 9 0l9 18M18 18 27 0l9 18' fill='none' stroke='%23B8922A' stroke-opacity='.55' stroke-width='1.2'/%3E%3C/svg%3E"); }

@@ -20,7 +20,7 @@ function SearchPanel({ districts }: { districts: string[] }) {
     nav(`/listings${p.toString() ? `?${p}` : ""}`);
   };
   return (
-    <form onSubmit={go} className="grid gap-3 rounded-3xl border border-white/10 bg-panel/90 p-4 shadow-[0_30px_80px_-40px_rgba(0,0,0,.9)] backdrop-blur sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end sm:p-5">
+    <form onSubmit={go} className="grid gap-3 rounded-3xl border border-white/10 bg-panel/90 p-4 shadow-[0_30px_80px_-40px_rgba(10,21,48,.3)] backdrop-blur sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end sm:p-5">
       <div><label className="flab">الحي</label>
         <select className="fld" value={q.district} onChange={(e) => set({ ...q, district: e.target.value })}><option value="">كل الأحياء</option>{districts.map((d) => <option key={d}>{d}</option>)}</select></div>
       <div><label className="flab">عدد الغرف</label>

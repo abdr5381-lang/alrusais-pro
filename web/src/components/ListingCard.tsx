@@ -23,9 +23,9 @@ export default function ListingCard({ l }: { l: Listing }) {
         {l.photos?.[0]
           ? <PublicImage k={l.photos[0]} className="h-full w-full transition duration-500 group-hover:scale-[1.03]" />
           : <Placeholder className="h-full w-full" />}
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink/90 to-transparent px-4 pb-3 pt-10">
-          <span className="font-display text-lg font-extrabold text-ivory">{sar(l.annual_rent)}</span>
-          <span className="ms-1.5 text-xs text-slate-300">في السنة</span>
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-navy/85 to-transparent px-4 pb-3 pt-10">
+          <span className="font-display text-lg font-extrabold text-white">{sar(l.annual_rent)}</span>
+          <span className="ms-1.5 text-xs text-white/80">في السنة</span>
         </div>
       </div>
       <div className="p-5">

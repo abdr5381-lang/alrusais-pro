@@ -9,6 +9,11 @@ const links: [string, string, boolean?][] = [["/", "الرئيسية", true], ["
 export default function PublicLayout() {
   const [open, setOpen] = useState(false);
   const loc = useLocation();
+  useEffect(() => {
+    const root = document.documentElement; root.classList.add("theme-light");
+    const m = document.querySelector('meta[name="theme-color"]'); m?.setAttribute("content", "#ffffff");
+    return () => { root.classList.remove("theme-light"); m?.setAttribute("content", "#070D1C"); };
+  }, []);
   useEffect(() => { setOpen(false); window.scrollTo(0, loc.hash ? window.scrollY : 0); }, [loc.pathname]);
   const nav = ({ isActive }: { isActive: boolean }) =>
     `rounded-full px-4 py-2 text-[15px] font-medium transition ${isActive ? "bg-white/10 text-gold" : "text-slate-300 hover:text-ivory"}`;

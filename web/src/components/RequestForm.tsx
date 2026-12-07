@@ -37,19 +37,19 @@ export default function RequestForm({ unitId, title, sub }: { unitId?: string; t
   if (state === "done" || state === "queued")
     return (
       <div className="rounded-3xl border border-gold/30 bg-panel p-8 text-center" role="status">
-        <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full bg-gold text-ink"><ICheck className="h-7 w-7" /></div>
+        <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full bg-gold text-navy"><ICheck className="h-7 w-7" /></div>
         <div className="font-display text-lg font-bold text-ivory">{state === "done" ? "استلمنا طلبك" : "تم حفظ طلبك على جهازك"}</div>
         <p className="mt-2 text-sm leading-7 text-slate-400">{state === "done" ? "سيتصل بك فريقنا على الجوال لتأكيد الموعد." : "سيُرسل تلقائياً فور عودة الاتصال بالإنترنت."}</p>
       </div>
     );
   return (
-    <form onSubmit={submit} className="rounded-3xl border border-white/10 bg-panel p-5 shadow-[0_24px_60px_-30px_rgba(0,0,0,.7)] sm:p-7">
+    <form onSubmit={submit} className="rounded-3xl border border-white/10 bg-panel p-5 shadow-[0_24px_60px_-30px_rgba(10,21,48,.35)] sm:p-7">
       <h3 className="font-display text-xl font-bold text-ivory">{title ?? "اطلب معاينة أو استئجار"}</h3>
       {sub && <p className="mt-1 text-sm text-slate-400">{sub}</p>}
       <div className="mb-5 mt-5 grid grid-cols-2 rounded-full border border-white/15 p-1" role="group" aria-label="نوع الطلب">
         {([["viewing", "معاينة"], ["rent", "استئجار"]] as const).map(([k, l]) => (
           <button type="button" key={k} onClick={() => set({ ...f, kind: k })} aria-pressed={f.kind === k}
-            className={`rounded-full py-2.5 text-[15px] font-semibold transition ${f.kind === k ? "bg-gold text-ink" : "text-slate-300 hover:text-ivory"}`}>{l}</button>
+            className={`rounded-full py-2.5 text-[15px] font-semibold transition ${f.kind === k ? "bg-gold text-navy" : "text-slate-300 hover:text-ivory"}`}>{l}</button>
         ))}
       </div>
       <F label="الاسم الكامل"><input className="fld" value={f.full_name} onChange={up("full_name")} maxLength={80} autoComplete="name" /></F>

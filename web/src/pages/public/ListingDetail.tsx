@@ -40,9 +40,9 @@ export default function ListingDetail() {
           <div className="relative aspect-[16/10] overflow-hidden rounded-3xl border border-white/10">
             {n ? <PublicImage k={l.photos[i]} className="h-full w-full" /> : <Placeholder className="h-full w-full" />}
             {n > 1 && <>
-              <button onClick={() => go(-1)} aria-label="الصورة السابقة" className="absolute right-3 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-ink/70 text-ivory backdrop-blur hover:bg-ink"><IChev dir="r" /></button>
-              <button onClick={() => go(1)} aria-label="الصورة التالية" className="absolute left-3 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-ink/70 text-ivory backdrop-blur hover:bg-ink"><IChev dir="l" /></button>
-              <span className="absolute bottom-3 left-3 rounded-full bg-ink/70 px-3 py-1 text-xs text-ivory backdrop-blur">{i + 1} / {n}</span>
+              <button onClick={() => go(-1)} aria-label="الصورة السابقة" className="absolute right-3 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-navy/70 text-white backdrop-blur hover:bg-navy"><IChev dir="r" /></button>
+              <button onClick={() => go(1)} aria-label="الصورة التالية" className="absolute left-3 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-navy/70 text-white backdrop-blur hover:bg-navy"><IChev dir="l" /></button>
+              <span className="absolute bottom-3 left-3 rounded-full bg-navy/70 px-3 py-1 text-xs text-white backdrop-blur">{i + 1} / {n}</span>
             </>}
           </div>
           {n > 1 && (
