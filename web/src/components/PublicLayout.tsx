@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { IClose, IMail, IMenu, IPhone } from "./icons";
 import { COMPANY as C } from "../lib/company";
+import "../lux.css";
 
 const COMPANY = "شركة منصور عبدالمحسن الرصيص العقارية";
 const links: [string, string, boolean?][] = [["/", "الرئيسية", true], ["/listings", "الشقق المتاحة"], ["/tenant", "بوابة المستأجر"]];
@@ -19,7 +20,7 @@ export default function PublicLayout() {
     `rounded-full px-4 py-2 text-[15px] font-medium transition ${isActive ? "bg-white/10 text-gold" : "text-slate-300 hover:text-ivory"}`;
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-ink/85 backdrop-blur-md">
+      <header className="lux-head sticky top-0 z-40 bg-ink/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
           <Link to="/" className="flex min-w-0 items-center gap-3" aria-label={COMPANY}>
             <img src="/logo.png" alt="" width="44" height="44" className="h-11 w-auto shrink-0" />
