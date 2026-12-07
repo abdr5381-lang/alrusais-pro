@@ -32,7 +32,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.19 — التخزين السحابي للصور';
+const APP_VERSION = '3.22 — المتابعة الميدانية للمتعثرين';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'visits'];
