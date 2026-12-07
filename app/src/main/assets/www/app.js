@@ -989,11 +989,11 @@ function mapPicker(opts) {
     ov.classList.add('on');
     if (MAP) { try { MAP.remove(); } catch (e) {} MAP = null; }
     MAP = L.map('mapbox', { zoomControl: true, attributionControl: true }).setView([opts.lat || 24.7136, opts.lng || 46.6753], opts.lat ? 19 : 12);
-    // صور Esri Clarity (أحدث وأوضح) + أسماء الشوارع فوقها، مع بديل الصور العادية وخريطة الشوارع
+    // صور Esri World Imagery الحالية (افتراضي) وClarity كبديل + أسماء الشوارع فوقها، مع بديل الصور العادية وخريطة الشوارع
     const lbl = () => L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19 });
     const LY = {
-      ly1: L.layerGroup([L.tileLayer('https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri Clarity' }), lbl()]),
-      ly3: L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri' }), lbl()]),
+      ly1: L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri' }), lbl()]),
+      ly3: L.layerGroup([L.tileLayer('https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri Clarity' }), lbl()]),
       ly2: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 21, maxNativeZoom: 19, attribution: '© OpenStreetMap' })
     };
     LY.ly1.addTo(MAP);
