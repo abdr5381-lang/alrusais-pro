@@ -35,7 +35,7 @@ let S;
 const APP_VERSION = '3.19 — التخزين السحابي للصور';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
-const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers'];
+const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'visits'];
 const MERGE_COLS = COLS.concat(['attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers', 'leads']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
 let SESSION = null, SNAP = {}, syncing = false, syncTimer = null, pendingPhotos = [], lastSyncOk = 0;
 
@@ -521,6 +521,7 @@ function notifications() {
   if (ME && isGM(ME)) { const lb = +(localStorage.getItem('rs_lastbk') || 0); if (now - lb > 7 * D) out.push({ k: 'bk' + Math.floor(now / (7 * D)), t: '💾 حان موعد النسخة الاحتياطية الأسبوعية', b: lb ? `آخر نسخة مشفّرة منذ ${Math.floor((now - lb) / D)} يوماً` : 'لم تُؤخذ نسخة مشفّرة خارجية بعد', go: "view(secCenter,'bk')" }); }
   if (ME && (ME.keyMaster || ME.payroll)) docAlerts().forEach(a => out.push({ k: 'doc' + a.userId + a.key + a.date, t: `تنبيه انتهاء ${a.doc}`, b: `${a.name} — ${a.days < 0 ? 'منتهية' : 'باقي ' + a.days + ' يوم'} (${a.date})`, go: `view(hrCenter,'people')` }));
   if (ME && ME.attManager) (S.attReports || []).filter(r => now - (r.createdAt || 0) < 3 * D).forEach(r => out.push({ k: 'ar' + r.id, t: repTitle(r), b: repSummary(r), go: `openAttCenter('${r.id}')` }));
+  try { if (typeof dqNotifs === 'function') out.push(...dqNotifs()); } catch (e) {}
   return out;
 }
 function attAlerts() {

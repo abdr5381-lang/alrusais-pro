@@ -5,11 +5,11 @@
  * (Execute as: Me — Who has access: Anyone)
  */
 
-var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers', 'leads'];
+var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers', 'leads', 'visits'];
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var MAX_ACC = 35;    // متر — أضعف دقة GPS مقبولة عند الحضور
 var TOKEN_DAYS = 30;
-var SERVER_VERSION = '3.17';
+var SERVER_VERSION = '3.18';
 // التحديث التلقائي: ملف المحمّل في Apps Script يجلب هذا الكود من GitHub
 var GH_REPO = 'abdr5381-lang/alrusais-pro';
 var APP_NAME = 'شركة منصور الرصيص';
@@ -433,6 +433,7 @@ function permOk_(me, x) {
     case 'tickets': return me.role === 'tech' || has('maint');
     case 'buildings': return has('settings', 'contracts');
     case 'leads': return has('field', 'leasing', 'contracts');
+    case 'visits': return has('collect');
     default: return true;
   }
 }
@@ -474,6 +475,7 @@ ACTIONS.pull = function (req, s) {
     // سجلات الحضور وكشوفه لمسؤول الحضور فقط
     var pay = !!(s.me.keyMaster || s.me.payroll), appr = isApprover_(s.me);
     allow = function (r, d) {
+      if (r.type === 'visits') return !!(s.me.keyMaster || s.me.role === 'admin' || (d && d.by === s.me.id));
       if (r.type === 'attendance' || r.type === 'attReports') return !!s.me.attManager;
       if (r.type === 'attRequests' || r.type === 'spotChecks') return appr || (d && d.userId === s.me.id);
       if (r.type === 'hrProfiles') return pay || r.id === s.me.id;
@@ -514,6 +516,9 @@ ACTIONS.push = function (req, s) {
       } else if (x.type === 'handovers') {
         var hv = handoverStaff_(x, s);
         if (hv.ok) { x.data = hv.data; ok = true; } else x.reason = hv.error;
+      } else if (x.type === 'visits') {
+        var vs = visitCreate_(x, s);
+        if (vs.ok) { x.data = vs.data; ok = true; } else x.reason = vs.error;
       } else if (x.type === 'sites') {
         ok = !!(s.me.keyMaster || s.me.attManager);
       } else if (x.type === 'hrProfiles' || x.type === 'payAdjust') {
@@ -561,6 +566,31 @@ ACTIONS.push = function (req, s) {
       reasons: rejected.filter(function (x) { return x.reason; }).map(function (x) { return x.reason; }) };
   });
 };
+
+
+/* ===== المتابعة الميدانية للمتعثرين: سجل زيارات لا يُعدَّل ولا يُحذف — الخادم يعيد حساب النطاق ويختم وقته ===== */
+var VISIT_RESULTS_ = ['promise', 'hardship', 'refuse', 'noanswer', 'abandoned', 'paidclaim'];
+function visitCreate_(x, s) {
+  if (s.kind !== 'staff' || x.deleted || !x.data) return { ok: false, error: 'زيارة غير صالحة' };
+  if (findRecord_('visits', x.id)) return { ok: false, error: 'سجل الزيارة لا يُعدَّل' };
+  var d = x.data, c = findRecord_('contracts', String(d.cid || '')), u = c && findRecord_('units', c.unitId), b = u && findRecord_('buildings', u.bId);
+  if (!c || !u || !b) return { ok: false, error: 'الوحدة أو العمارة غير موجودة' };
+  if (b.lat == null || b.lng == null) return { ok: false, error: 'موقع العمارة غير محدد' };
+  if (!d.gps || typeof d.gps.lat !== 'number' || typeof d.gps.lng !== 'number') return { ok: false, error: 'لا يوجد موقع GPS' };
+  var radius = Math.max(20, Math.min(300, Number(b.radius) || 50)), dm = distM_({ lat: d.gps.lat, lng: d.gps.lng }, { lat: Number(b.lat), lng: Number(b.lng) });
+  if (dm > radius) return { ok: false, error: 'خارج النطاق الجغرافي للعمارة (' + Math.round(dm) + ' م)' };
+  if (VISIT_RESULTS_.indexOf(d.result) < 0) return { ok: false, error: 'نتيجة الزيارة غير صالحة' };
+  if (String(d.notes || '').trim().length < 15) return { ok: false, error: 'الملاحظات الميدانية إلزامية (15 حرفاً على الأقل)' };
+  if (!d.photos || !d.photos.length) return { ok: false, error: 'صورة الباب الحية إلزامية' };
+  if (d.result === 'promise' && !/^\d{4}-\d{2}-\d{2}$/.test(String(d.promiseDate || ''))) return { ok: false, error: 'تاريخ موعد السداد مطلوب' };
+  var now = Date.now(), cap = Number(d.capAt) || now;
+  var out = {};
+  ['id', 'cid', 'unitId', 'bId', 'result', 'promiseDate', 'notes', 'photos', 'photoHash', 'gps', 'hash', 'prevHash', 'lateDays', 'amountDue', 'tenant', 'unitNo', 'bName', 'collectorName', 'device', 'clock'].forEach(function (k) { if (d[k] !== undefined) out[k] = d[k]; });
+  out.id = x.id; out.unitId = u.id; out.bId = b.id; out.by = s.me.id; out.capAt = cap; out.srvAt = now;
+  out.syncLagSec = Math.max(0, Math.round((now - cap) / 1000)); out.distM = Math.round(dm); out.radius = radius; out.geoOk = true;
+  out.suspectClock = cap > now + 120000 || (now - cap) > 14 * 864e5;
+  return { ok: true, data: out };
+}
 
 /* الحضور والانصراف: لا يُعدَّل ولا يُحذف — يسجّله صاحبه فقط، وتوقيت الخادم هو المعتمد */
 function distM_(a, b) {
