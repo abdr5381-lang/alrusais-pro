@@ -60,6 +60,7 @@ export default function PublicLayout() {
               <li><Link className="hover:text-gold" to="/listings">الشقق المتاحة</Link></li>
               <li><a className="hover:text-gold" href="/#request">اطلب معاينة أو استئجار</a></li>
               <li><Link className="hover:text-gold" to="/tenant">بوابة المستأجر</Link></li>
+              <li><Link className="hover:text-gold" to="/admin">دخول الموظفين</Link></li>
             </ul>
           </div>
           <div>
@@ -72,7 +73,6 @@ export default function PublicLayout() {
               <li className="flex items-start gap-2 pt-1"><IClock className="mt-1 h-4 w-4 shrink-0 text-gold" /><span>{C.hours.weekdays}<br />{C.hours.friday}</span></li>
               <li><OpenNow /></li>
             </ul>
-            <Link to="/admin" className="mt-4 inline-block text-xs text-slate-500 hover:text-gold">دخول الموظفين</Link>
           </div>
         </div>
         <div className="border-t border-white/5 py-4 text-center text-xs text-slate-500">© {new Date().getFullYear()} {COMPANY}. جميع الحقوق محفوظة.</div>
