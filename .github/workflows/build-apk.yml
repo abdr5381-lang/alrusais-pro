@@ -4,6 +4,7 @@ on:
   push:
     paths-ignore:
       - 'cloud-app/**'
+      - 'web/**'
       - '.github/workflows/pages.yml'
       - '.github/workflows/cloud-smoke.yml'
       - '.github/smoke/**'

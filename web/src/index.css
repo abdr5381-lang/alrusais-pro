@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { scroll-behavior: smooth; }
+  body { @apply min-h-screen overflow-x-hidden antialiased; }
+  input, select, textarea { @apply w-full rounded-xl border border-line bg-[#0B1326] px-3 py-2.5 text-[15px] text-slate-100 outline-none focus:border-gold; }
+  label { @apply mb-1 block text-sm text-slate-400; }
+}
+@layer components {
+  .btn { @apply inline-flex items-center justify-center rounded-xl bg-gold px-5 py-2.5 font-bold text-ink transition hover:bg-gold-soft disabled:opacity-50; }
+  .btn-ghost { @apply inline-flex items-center justify-center rounded-xl border border-gold px-5 py-2.5 font-bold text-gold transition hover:bg-gold/10 disabled:opacity-50; }
+  .card { @apply rounded-2xl border border-line bg-panel p-4; }
+  .chip { @apply inline-block rounded-full border border-line px-2.5 py-0.5 text-xs text-slate-300; }
+}
+
+/* حماية الشاشة: منع الطباعة وتحديد النص داخل المناطق المحمية */
+.protected { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.protected img { -webkit-user-drag: none; pointer-events: none; }
+@media print { .protected-root { display: none !important; } body::before { content: "الطباعة غير مسموحة"; display: block; padding: 2rem; font-size: 1.5rem; } }
