@@ -112,6 +112,16 @@ export default function Home() {
         </ol>
       </section>
 
+      <section id="about" className="mx-auto mt-20 max-w-6xl scroll-mt-24 px-4">
+        <div className="grid items-center gap-8 rounded-3xl border border-white/10 p-6 sm:p-10 md:grid-cols-[auto_1fr]">
+          <img src="/logo.png" alt="شعار شركة منصور عبدالمحسن الرصيص العقارية" width="160" height="160" loading="lazy" className="mx-auto h-36 w-auto sm:h-44" />
+          <div>
+            <h2 className="font-display text-2xl font-bold leading-snug text-ivory sm:text-3xl">عن الشركة</h2>
+            <p className="mt-4 max-w-2xl leading-8 text-slate-300"><strong className="font-bold text-ivory">{C.name}</strong> {C.about}</p>
+          </div>
+        </div>
+      </section>
+
       <section id="request" className="mx-auto mt-20 grid max-w-6xl scroll-mt-24 gap-10 px-4 lg:grid-cols-[1fr_1.1fr] lg:items-start">
         <div className="lg:pt-6">
           <h2 className="font-display text-2xl font-bold leading-snug text-ivory sm:text-3xl">أخبرنا ما تبحث عنه</h2>

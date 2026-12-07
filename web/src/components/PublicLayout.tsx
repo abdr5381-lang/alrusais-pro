@@ -22,7 +22,7 @@ export default function PublicLayout() {
       <header className="sticky top-0 z-40 border-b border-white/10 bg-ink/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
           <Link to="/" className="flex min-w-0 items-center gap-3" aria-label={COMPANY}>
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-gold/60 font-display text-xl font-extrabold text-gold">ر</span>
+            <img src="/logo.png" alt="" width="44" height="44" className="h-11 w-auto shrink-0" />
             <span className="font-display text-[13px] font-bold leading-snug text-ivory sm:text-[15px]">{COMPANY}</span>
           </Link>
           <nav className="hidden items-center gap-1 md:flex" aria-label="التنقل الرئيسي">
@@ -47,7 +47,7 @@ export default function PublicLayout() {
         <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 md:grid-cols-[1.4fr_1fr_1.2fr]">
           <div>
             <div className="flex items-center gap-3">
-              <span className="grid h-11 w-11 place-items-center rounded-xl border border-gold/60 font-display text-xl font-extrabold text-gold">ر</span>
+              <img src="/logo.png" alt="" width="48" height="48" className="h-12 w-auto" />
               <div className="font-display text-[15px] font-bold leading-snug text-ivory">{COMPANY}</div>
             </div>
             <p className="mt-4 max-w-sm text-sm leading-7 text-slate-400">إدارة وتأجير عمائر وشقق سكنية في مدينة الرياض، بعقود واضحة وصيانة موثّقة ومحاضر تسليم تحفظ حق المالك والمستأجر.</p>
