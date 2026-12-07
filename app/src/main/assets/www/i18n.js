@@ -5,7 +5,7 @@ const LANGS = { ar: ['العربية', 'AR', 'rtl'], en: ['English', 'EN', 'ltr'
 const THEMES = { dark: 'الوضع الداكن', light: 'الوضع الفاتح', auto: 'تلقائي (حسب الجوال)' };
 const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-let LANG = LANGS[lsGet('rs_lang', 'ar')] ? lsGet('rs_lang', 'ar') : 'ar', THEME = THEMES[lsGet('rs_theme', 'dark')] ? lsGet('rs_theme', 'dark') : 'dark';
+let LANG = LANGS[lsGet('rs_lang', 'ar')] ? lsGet('rs_lang', 'ar') : 'ar', THEME = THEMES[lsGet('rs_theme', window.Android ? 'dark' : 'light')] ? lsGet('rs_theme', window.Android ? 'dark' : 'light') : 'light';
 
 // ar | en | ur | hi   — {n} = رقم متغيّر
 const I18N_SRC = `

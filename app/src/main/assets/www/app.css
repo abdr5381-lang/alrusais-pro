@@ -827,3 +827,24 @@ html[data-theme=light] .tg-open{color:#B48A1E!important;background:#FFF8E1!impor
 .dq-notes{background:rgba(255,255,255,.05);border-radius:10px;padding:10px;line-height:1.8;font-size:14px}
 .dq-kg{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}.dq-k{background:var(--card,#142040);border:1px solid var(--bd,#2a3a5c);border-radius:12px;padding:10px;text-align:center}.dq-k b{display:block;font-size:18px;font-weight:900}.dq-k small{font-size:11px;opacity:.75}
 .dq-opt input{width:20px!important;height:20px!important;flex:none;padding:0}.dq-opt>span{flex:1}
+
+/* ===== تجاوب الشاشات الكبيرة (آيباد / كمبيوتر) — الجوال بدون تغيير ===== */
+@media (min-width:768px){
+  .login{max-width:460px;padding-top:7vh}
+  .hm-wrap{max-width:1100px;padding:20px 24px 90px}
+  .hm-kpi{gap:14px}.hm-kpi button{padding:16px 8px}.hm-kpi b{font-size:26px}.hm-kpi small{font-size:12px}
+  .hm-grid{grid-template-columns:repeat(3,1fr);gap:14px}
+  .hm-grid>.hm-card:last-child:nth-child(odd){grid-column:auto;min-height:128px}
+  .hm-card{min-height:150px;padding:16px}.hm-card b{font-size:15px}.hm-card small{font-size:12px}
+  .hm-brand b{font-size:15px}.hm-brand small{font-size:12px}.hm-logo{width:42px;height:42px}
+  .tn{max-width:900px;padding:26px 24px 90px}
+  .wrap{max-width:1100px;margin-inline:auto;padding:20px 24px 90px}
+  #bnav{left:50%;right:auto;width:min(760px,100%);transform:translateX(-50%);border-radius:16px 16px 0 0;border:1px solid rgba(148,163,184,.25);border-bottom:0}
+  #bnav button{font-size:12px;padding:9px 2px}
+  .ho-foot{left:50%;right:auto;width:min(1100px,100%);transform:translateX(-50%)}
+}
+@media (min-width:1200px){
+  .hm-wrap,.wrap{max-width:1360px}
+  .tn{max-width:1100px}
+  .ho-foot{width:min(1500px,100%)}
+}
