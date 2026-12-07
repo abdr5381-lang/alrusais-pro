@@ -19,10 +19,10 @@
 .lux-lattice {
   position: absolute; inset: 0; pointer-events: none; opacity: 0.55;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='97' viewBox='0 0 56 97'%3E%3Cpath d='M28 0 56 16v32L28 64 0 48V16zM28 64v33M0 48l-0 0M56 48v0' fill='none' stroke='%23B8892B' stroke-opacity='.16' stroke-width='1'/%3E%3Cpath d='M28 97 0 81V49M28 97l28-16V49' fill='none' stroke='%23B8892B' stroke-opacity='.16' stroke-width='1'/%3E%3C/svg%3E");
-  -webkit-mask-image: radial-gradient(70% 80% at 18% 45%, #000 0%, transparent 78%);
-  mask-image: radial-gradient(70% 80% at 18% 45%, #000 0%, transparent 78%);
+  -webkit-mask-image: radial-gradient(60% 75% at 50% 30%, #000 0%, transparent 78%);
+  mask-image: radial-gradient(60% 75% at 50% 30%, #000 0%, transparent 78%);
 }
-.lux-glow { position: absolute; pointer-events: none; inset: 0; background: radial-gradient(38% 55% at 22% 48%, rgba(233, 200, 106, 0.28), rgba(233, 200, 106, 0) 70%); }
+.lux-glow { position: absolute; pointer-events: none; inset: 0; background: radial-gradient(45% 45% at 50% 22%, rgba(233, 200, 106, 0.3), rgba(233, 200, 106, 0) 72%); }
 
 .lux-numeral {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -68,7 +68,7 @@
 
 /* عنوان قسم بخط ذهبي */
 .lux-rule { display: block; width: 64px; height: 2px; margin-bottom: 1.1rem; background: var(--gold-grad); }
-.lux-h2 { font-family: "Amiri", serif; font-weight: 700; line-height: 1.35; }
+.lux-h2 { font-family: "Amiri", serif; font-weight: 700; line-height: 1.35; text-wrap: balance; }
 
 @media (prefers-reduced-motion: reduce) { .emblem-in { transition: none; } }
 
@@ -80,3 +80,7 @@
 .es-tile { display: block; background: #fff; border-radius: 18px; padding: 1.4rem; box-shadow: 0 0 0 1px rgba(10, 21, 48, 0.08); transition: transform 0.25s, box-shadow 0.25s; }
 .es-tile:hover { transform: translateY(-3px); box-shadow: 0 0 0 1px rgba(184, 137, 43, 0.7), 0 18px 30px -18px rgba(138, 100, 20, 0.5); }
 @media (prefers-reduced-motion: reduce) { .es-tile { transition: none; } .es-tile:hover { transform: none; } }
+
+/* هالة سداسية رقيقة خلف الشعار */
+.lux-halo { position: absolute; left: 50%; top: 50%; width: 200%; aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200' fill='none' stroke='%23B8892B'%3E%3Cpath d='M100 8 180 54v92l-80 46-80-46V54z' stroke-opacity='.22'/%3E%3Cpath d='M100 24 166 62v76l-66 38-66-38V62z' stroke-opacity='.14'/%3E%3Cpath d='M100 40 152 70v60l-52 30-52-30V70z' stroke-opacity='.1'/%3E%3C/svg%3E") center / contain no-repeat; }
