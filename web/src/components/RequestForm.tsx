@@ -2,9 +2,14 @@ import { useState } from "react";
 import { supabase } from "../lib/supabase";
 import { enqueue, isNetworkError } from "../lib/offlineQueue";
 import { isPhone, normPhone } from "../lib/format";
-import { ErrorBox, Field } from "./ui";
+import { ErrorBox } from "./ui";
+import { ICheck } from "./icons";
 
-export default function RequestForm({ unitId, title }: { unitId?: string; title?: string }) {
+function F({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className="mb-4"><label className="flab">{label}</label>{children}</div>;
+}
+
+export default function RequestForm({ unitId, title, sub }: { unitId?: string; title?: string; sub?: string }) {
   const [f, set] = useState({ kind: "viewing" as "viewing" | "rent", full_name: "", phone: "", email: "", preferred_date: "", message: "", website: "" });
   const [state, setState] = useState<"idle" | "busy" | "done" | "queued">("idle");
   const [err, setErr] = useState("");
@@ -31,29 +36,31 @@ export default function RequestForm({ unitId, title }: { unitId?: string; title?
 
   if (state === "done" || state === "queued")
     return (
-      <div className="card text-center">
-        <div className="mb-2 text-4xl">✅</div>
-        <div className="font-bold text-gold">{state === "done" ? "استلمنا طلبك" : "تم حفظ طلبك على جهازك"}</div>
-        <p className="mt-1 text-sm text-slate-400">{state === "done" ? "سيتواصل معك فريقنا قريباً على الجوال." : "سيُرسل تلقائياً فور عودة الاتصال."}</p>
+      <div className="rounded-3xl border border-gold/30 bg-panel p-8 text-center" role="status">
+        <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full bg-gold text-ink"><ICheck className="h-7 w-7" /></div>
+        <div className="font-display text-lg font-bold text-ivory">{state === "done" ? "استلمنا طلبك" : "تم حفظ طلبك على جهازك"}</div>
+        <p className="mt-2 text-sm leading-7 text-slate-400">{state === "done" ? "سيتصل بك فريقنا على الجوال لتأكيد الموعد." : "سيُرسل تلقائياً فور عودة الاتصال بالإنترنت."}</p>
       </div>
     );
   return (
-    <form onSubmit={submit} className="card">
-      <h3 className="mb-3 text-lg font-extrabold text-gold">{title ?? "اطلب معاينة أو استئجار"}</h3>
-      <div className="mb-3 grid grid-cols-2 gap-2">
-        {([["viewing", "طلب معاينة"], ["rent", "طلب استئجار"]] as const).map(([k, l]) => (
-          <button type="button" key={k} onClick={() => set({ ...f, kind: k })}
-            className={`rounded-xl border py-2 font-bold ${f.kind === k ? "border-gold bg-gold text-ink" : "border-line"}`}>{l}</button>
+    <form onSubmit={submit} className="rounded-3xl border border-white/10 bg-panel p-5 shadow-[0_24px_60px_-30px_rgba(0,0,0,.7)] sm:p-7">
+      <h3 className="font-display text-xl font-bold text-ivory">{title ?? "اطلب معاينة أو استئجار"}</h3>
+      {sub && <p className="mt-1 text-sm text-slate-400">{sub}</p>}
+      <div className="mb-5 mt-5 grid grid-cols-2 rounded-full border border-white/15 p-1" role="group" aria-label="نوع الطلب">
+        {([["viewing", "معاينة"], ["rent", "استئجار"]] as const).map(([k, l]) => (
+          <button type="button" key={k} onClick={() => set({ ...f, kind: k })} aria-pressed={f.kind === k}
+            className={`rounded-full py-2.5 text-[15px] font-semibold transition ${f.kind === k ? "bg-gold text-ink" : "text-slate-300 hover:text-ivory"}`}>{l}</button>
         ))}
       </div>
-      <Field label="الاسم الكامل"><input value={f.full_name} onChange={up("full_name")} maxLength={80} autoComplete="name" /></Field>
-      <Field label="رقم الجوال"><input value={f.phone} onChange={up("phone")} inputMode="tel" placeholder="05XXXXXXXX" autoComplete="tel" dir="ltr" /></Field>
-      <Field label="البريد (اختياري)"><input type="email" value={f.email} onChange={up("email")} dir="ltr" /></Field>
-      {f.kind === "viewing" && <Field label="الموعد المفضّل للمعاينة"><input type="date" min={today} value={f.preferred_date} onChange={up("preferred_date")} /></Field>}
-      <Field label="ملاحظات (اختياري)"><textarea rows={3} maxLength={500} value={f.message} onChange={up("message")} /></Field>
+      <F label="الاسم الكامل"><input className="fld" value={f.full_name} onChange={up("full_name")} maxLength={80} autoComplete="name" /></F>
+      <F label="رقم الجوال"><input className="fld" value={f.phone} onChange={up("phone")} inputMode="tel" placeholder="05XXXXXXXX" autoComplete="tel" dir="ltr" style={{ textAlign: "right" }} /></F>
+      <F label="البريد الإلكتروني (اختياري)"><input className="fld" type="email" value={f.email} onChange={up("email")} dir="ltr" style={{ textAlign: "right" }} /></F>
+      {f.kind === "viewing" && <F label="الموعد المفضّل للمعاينة"><input className="fld" type="date" min={today} value={f.preferred_date} onChange={up("preferred_date")} /></F>}
+      <F label="ملاحظات (اختياري)"><textarea className="fld" rows={3} maxLength={500} value={f.message} onChange={up("message")} /></F>
       <input tabIndex={-1} autoComplete="off" value={f.website} onChange={up("website")} className="sr-only" aria-hidden />
       {err && <ErrorBox msg={err} />}
-      <button className="btn mt-3 w-full" disabled={state === "busy"}>{state === "busy" ? "جارٍ الإرسال…" : "إرسال الطلب"}</button>
+      <button className="pbtn mt-2 w-full" disabled={state === "busy"}>{state === "busy" ? "جارٍ الإرسال…" : f.kind === "viewing" ? "أرسل طلب المعاينة" : "أرسل طلب الاستئجار"}</button>
+      <p className="mt-3 text-center text-xs text-slate-500">رقمك يُستخدم للتواصل بخصوص الطلب فقط.</p>
     </form>
   );
 }

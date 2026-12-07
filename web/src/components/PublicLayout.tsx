@@ -1,27 +1,65 @@
-import { Link, NavLink, Outlet } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { IClose, IMenu } from "./icons";
+
+const COMPANY = "شركة منصور عبدالمحسن الرصيص العقارية";
+const links: [string, string, boolean?][] = [["/", "الرئيسية", true], ["/listings", "الشقق المتاحة"], ["/tenant", "بوابة المستأجر"]];
 
 export default function PublicLayout() {
-  const nav = "whitespace-nowrap px-2 py-1.5 text-xs font-bold text-slate-300 hover:text-gold sm:px-3 sm:text-sm";
+  const [open, setOpen] = useState(false);
+  const loc = useLocation();
+  useEffect(() => { setOpen(false); window.scrollTo(0, loc.hash ? window.scrollY : 0); }, [loc.pathname]);
+  const nav = ({ isActive }: { isActive: boolean }) =>
+    `rounded-full px-4 py-2 text-[15px] font-medium transition ${isActive ? "bg-white/10 text-gold" : "text-slate-300 hover:text-ivory"}`;
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-40 border-b border-line bg-ink/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
-          <Link to="/" className="flex items-center gap-2">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gold font-extrabold text-ink">ر</span>
-            <span className="text-sm font-extrabold leading-tight text-gold sm:text-base">الرصيص العقارية</span>
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-ink/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5">
+          <Link to="/" className="flex min-w-0 items-center gap-3" aria-label={COMPANY}>
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-gold/60 font-display text-xl font-extrabold text-gold">ر</span>
+            <span className="font-display text-[13px] font-bold leading-snug text-ivory sm:text-[15px]">{COMPANY}</span>
           </Link>
-          <nav className="flex items-center">
-            <NavLink to="/" end className={nav}>الرئيسية</NavLink>
-            <NavLink to="/listings" className={nav}>الشقق المتاحة</NavLink>
-            <NavLink to="/tenant" className={nav}>بوابة المستأجر</NavLink>
+          <nav className="hidden items-center gap-1 md:flex" aria-label="التنقل الرئيسي">
+            {links.map(([to, label, end]) => <NavLink key={to} to={to} end={end} className={nav}>{label}</NavLink>)}
+            <a href="/#request" className="pbtn ms-3 !px-5 !py-2.5">اطلب معاينة</a>
           </nav>
+          <button className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-white/15 text-ivory md:hidden" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? "إغلاق القائمة" : "فتح القائمة"}>
+            {open ? <IClose /> : <IMenu />}
+          </button>
         </div>
+        {open && (
+          <nav className="border-t border-white/10 bg-ink px-4 pb-4 pt-2 md:hidden" aria-label="التنقل الرئيسي">
+            {links.map(([to, label, end]) => <NavLink key={to} to={to} end={end} className={({ isActive }) => `block border-b border-white/5 py-3.5 text-base font-medium ${isActive ? "text-gold" : "text-slate-200"}`}>{label}</NavLink>)}
+            <a href="/#request" className="pbtn mt-4 w-full" onClick={() => setOpen(false)}>اطلب معاينة</a>
+          </nav>
+        )}
       </header>
       <main><Outlet /></main>
-      <footer className="mt-16 border-t border-line py-8 text-center text-sm text-slate-500">
-        <div className="mb-1 font-bold text-slate-300">شركة منصور عبدالمحسن الرصيص العقارية</div>
-        <div>الرياض — المملكة العربية السعودية</div>
-        <Link to="/admin" className="mt-3 inline-block text-xs text-slate-600 hover:text-gold">دخول الموظفين</Link>
+      <footer className="mt-24 border-t border-white/10 bg-deep">
+        <div className="frieze" />
+        <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 md:grid-cols-[1.4fr_1fr_1fr]">
+          <div>
+            <div className="flex items-center gap-3">
+              <span className="grid h-11 w-11 place-items-center rounded-xl border border-gold/60 font-display text-xl font-extrabold text-gold">ر</span>
+              <div className="font-display text-[15px] font-bold leading-snug text-ivory">{COMPANY}</div>
+            </div>
+            <p className="mt-4 max-w-sm text-sm leading-7 text-slate-400">إدارة وتأجير عمائر وشقق سكنية في مدينة الرياض، بعقود واضحة وصيانة موثّقة ومحاضر تسليم تحفظ حق المالك والمستأجر.</p>
+          </div>
+          <div>
+            <div className="mb-3 font-display text-sm font-bold text-ivory">الموقع</div>
+            <ul className="space-y-2 text-sm text-slate-400">
+              <li><Link className="hover:text-gold" to="/listings">الشقق المتاحة</Link></li>
+              <li><a className="hover:text-gold" href="/#request">اطلب معاينة أو استئجار</a></li>
+              <li><Link className="hover:text-gold" to="/tenant">بوابة المستأجر</Link></li>
+            </ul>
+          </div>
+          <div>
+            <div className="mb-3 font-display text-sm font-bold text-ivory">المقر</div>
+            <p className="text-sm leading-7 text-slate-400">الرياض، المملكة العربية السعودية</p>
+            <Link to="/admin" className="mt-4 inline-block text-xs text-slate-500 hover:text-gold">دخول الموظفين</Link>
+          </div>
+        </div>
+        <div className="border-t border-white/5 py-4 text-center text-xs text-slate-500">© {new Date().getFullYear()} {COMPANY}. جميع الحقوق محفوظة.</div>
       </footer>
     </div>
   );
