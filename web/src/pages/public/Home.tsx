@@ -21,14 +21,14 @@ function SearchPanel({ districts }: { districts: string[] }) {
     nav(`/listings${p.toString() ? `?${p}` : ""}`);
   };
   return (
-    <form onSubmit={go} className="lux-search grid gap-3 p-4 pt-6 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end sm:p-5 sm:pt-7">
+    <form onSubmit={go} className="lux-search grid gap-3 p-4 pt-6 sm:grid-cols-2 sm:p-5 sm:pt-7 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-end">
       <div><label className="flab">الحي</label>
         <select className="fld" value={q.district} onChange={(e) => set({ ...q, district: e.target.value })}><option value="">كل الأحياء</option>{districts.map((d) => <option key={d}>{d}</option>)}</select></div>
       <div><label className="flab">عدد الغرف</label>
         <select className="fld" value={q.rooms} onChange={(e) => set({ ...q, rooms: e.target.value })}><option value="">أي عدد</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} غرف فأكثر</option>)}</select></div>
       <div><label className="flab">أقصى إيجار سنوي (ر.س)</label>
         <input className="fld" type="number" inputMode="numeric" placeholder="مثال: 40000" value={q.max} onChange={(e) => set({ ...q, max: e.target.value })} /></div>
-      <button className="pbtn h-[50px] sm:px-9"><ISearch className="h-5 w-5" />ابحث</button>
+      <button className="pbtn h-[50px] sm:col-span-2 lg:col-span-1 lg:px-9"><ISearch className="h-5 w-5" />ابحث</button>
     </form>
   );
 }
@@ -52,16 +52,16 @@ export default function Home() {
       <section className="lux-hero">
         <div className="lux-lattice" aria-hidden />
         <div className="lux-glow" aria-hidden />
-        <div className="relative mx-auto grid max-w-6xl items-center gap-6 px-4 pb-12 pt-8 sm:pb-16 sm:pt-14 lg:grid-cols-[1.15fr_.85fr] lg:gap-10">
-          <div className="hero-in order-2 lg:order-1">
-            <h1 className="lux-h2 text-[38px] text-ivory sm:text-6xl sm:leading-[1.25]">نُدير عقارات الرياض منذ أكثر من ثلاثين عاماً</h1>
+        <div className="relative mx-auto grid max-w-6xl items-center gap-6 px-4 pb-12 pt-8 sm:pb-16 sm:pt-14 md:grid-cols-[1.15fr_.85fr] md:gap-10">
+          <div className="hero-in order-2 md:order-1">
+            <h1 className="lux-h2 text-[38px] text-ivory sm:text-5xl sm:leading-[1.3] lg:text-6xl lg:leading-[1.25]">نُدير عقارات الرياض منذ أكثر من ثلاثين عاماً</h1>
             <p className="mt-5 max-w-xl text-base leading-8 text-slate-300 sm:text-lg">شقق سكنية ومعارض تجارية للإيجار، بعقود موثقة ومحاضر تسليم مصوّرة وصيانة تُتابَع حتى تُغلق.</p>
             <div className="mt-8"><SearchPanel districts={districts} /></div>
             <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-400">
               <span>مستأجر لدينا؟</span><Link to="/tenant" className="font-semibold text-gold underline-offset-4 hover:underline">ادخل إلى بوابتك للصيانة وبيانات العقد</Link>
             </div>
           </div>
-          <div className="order-1 mx-auto w-full max-w-[250px] sm:max-w-[330px] lg:order-2 lg:max-w-[400px]">
+          <div className="order-1 mx-auto w-full max-w-[250px] sm:max-w-[330px] md:order-2 md:max-w-[360px] lg:max-w-[400px]">
             <div className="relative">
               <span className="lux-numeral" aria-hidden>30+</span>
               <Emblem className="relative z-10 mx-auto w-[78%]" />
@@ -147,8 +147,8 @@ export default function Home() {
         </div>
       </section>
 
-      <section id="request" className="mx-auto mt-20 grid max-w-6xl scroll-mt-24 gap-10 px-4 sm:mt-28 lg:grid-cols-[1fr_1.1fr] lg:items-start">
-        <div className="lg:pt-6">
+      <section id="request" className="mx-auto mt-20 grid max-w-6xl scroll-mt-24 gap-10 px-4 sm:mt-28 md:grid-cols-[1fr_1.1fr] md:items-start">
+        <div className="md:pt-6">
           <span className="lux-rule" />
           <h2 className="lux-h2 text-3xl text-ivory sm:text-4xl">أخبرنا ما تبحث عنه</h2>
           <p className="mt-4 max-w-md leading-8 text-slate-300">املأ النموذج وسيتصل بك أحد موظفينا لتأكيد موعد المعاينة أو شرح خطوات الاستئجار. لا حاجة لإنشاء حساب.</p>

@@ -27,7 +27,7 @@
 .lux-numeral {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   font-family: "Amiri", serif; font-weight: 700; line-height: 0.8; white-space: nowrap; user-select: none; pointer-events: none;
-  direction: ltr; unicode-bidi: isolate; font-size: clamp(9rem, 44vw, 21rem); color: transparent; -webkit-text-stroke: 1.2px rgba(184, 137, 43, 0.38);
+  direction: ltr; unicode-bidi: isolate; font-size: clamp(9rem, 44vw, 15rem); color: transparent; -webkit-text-stroke: 1.2px rgba(184, 137, 43, 0.38);
 }
 
 /* الشعار المجسَّم: يميل مع الإصبع أو المؤشر ويلمع المعدن */
