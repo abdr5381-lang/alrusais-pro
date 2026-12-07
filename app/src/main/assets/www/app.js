@@ -614,6 +614,55 @@ function buildingTree(id) {
 }
 window.buildingTree = buildingTree;
 
+let BDF = 'all';
+function buildingDetails(id) {
+  const b = bld(id), us = S.units.filter(u => u.bId === id).sort((x, y) => String(x.no).localeCompare(String(y.no), undefined, { numeric: true }));
+  const cnt = k => us.filter(u => u.status === k).length;
+  const cons = us.map(u => S.contracts.find(c => c.unitId === u.id));
+  const rentedRent = us.reduce((t, u) => t + (u.status === 'rented' ? +u.rent || 0 : 0), 0);
+  const totVal = us.reduce((t, u) => t + (+u.value || 0), 0);
+  const occ = us.length ? Math.round(cnt('rented') * 100 / us.length) : 0;
+  const openT = S.tickets.filter(t => us.some(u => u.id === t.unitId) && t.status !== 'closed').length;
+  const shown = BDF === 'all' ? us : us.filter(u => u.status === BDF);
+  const chip = (k, l, n) => `<button class="bd-chip ${BDF === k ? 'on' : ''}" onclick="BDF='${k}';buildingDetails('${id}')">${l} <b>${n}</b></button>`;
+  const adm = ME.role === 'admin';
+  $('#app').innerHTML = hdr(b.name) + `<div class="wrap">
+  <div class="card bd-top">
+    <div class="muted">${esc(b.district || 'الحي غير محدد')}${b.collector ? ' · المحصل: ' + esc(b.collector) : ''}</div>
+    <div class="muted">${b.lat != null ? `الموقع: ${(+b.lat).toFixed(5)}, ${(+b.lng).toFixed(5)} · النطاق ${b.radius || 150} م` : '⚠ الموقع غير محدد'}</div>
+    ${adm ? `<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><button class="btn sm" onclick="pickBuilding('${id}')">${ic('pin')} الموقع على الخريطة</button>${b.lat != null ? `<a class="btn sm sec" style="text-decoration:none" href="${gmapsUrl(b.lat, b.lng)}" target="_blank">جوجل</a>` : ''}<button class="btn sm sec" onclick="editB('${id}')">تعديل العمارة</button><button class="btn sm sec" onclick="addUnits('${id}')">+ وحدات</button></div>` : ''}
+  </div>
+  <div class="bd-stats">
+    <div><b>${us.length}</b><span>الوحدات</span></div>
+    <div><b>${occ}%</b><span>نسبة الإشغال</span></div>
+    <div><b>${money(rentedRent)}</b><span>إيجار الوحدات المؤجرة سنوياً</span></div>
+    <div><b>${openT}</b><span>بلاغات صيانة مفتوحة</span></div>
+  </div>
+  <div class="bd-chips">${chip('all', 'الكل', us.length)}${chip('rented', 'مؤجرة', cnt('rented'))}${chip('vacant_ready', 'شاغرة جاهزة', cnt('vacant_ready'))}${chip('vacant_check', 'تحتاج مطابقة', cnt('vacant_check'))}${chip('maint', 'صيانة', cnt('maint'))}</div>
+  <h3>الوحدات (${shown.length})</h3>
+  ${shown.map(u => {
+    const c = S.contracts.find(x => x.unitId === u.id), ins = S.inspections.filter(i => i.unitId === u.id), t = S.tickets.filter(x => x.unitId === u.id && x.status !== 'closed');
+    const left = c && c.end ? Math.ceil((new Date(c.end) - Date.now()) / 864e5) : null;
+    return `<div class="card bd-u st-b-${u.status}">
+      <div class="row"><b class="sp">${/^\d/.test(String(u.no)) ? 'شقة ' : ''}${esc(u.no)} <span class="muted">· ${esc(u.type || '')}</span></b><span class="pill st-${u.status}">${STATUS[u.status]}</span></div>
+      <div class="bd-grid">
+        <div><span>الإيجار السنوي</span><b>${u.rent ? money(u.rent) : '—'}</b></div>
+        <div><span>القيمة التقديرية</span><b>${u.value ? money(u.value) : '—'}</b></div>
+        <div><span>آخر مطابقة</span><b>${u.lastCheck ? fmtD(u.lastCheck) : 'لم تتم'}</b></div>
+        <div><span>المطابقات / البلاغات</span><b>${ins.length} / ${t.length}</b></div>
+      </div>
+      ${c ? `<div class="bd-ten"><b>${esc(c.tenant)}</b> <span class="muted">عقد ${esc(c.no)}${c.ejarNo ? ' · إيجار ' + esc(c.ejarNo) : ''}</span>
+        <div class="muted">ينتهي ${fmtD(c.end)}${left != null ? (left < 0 ? ' · <span class="bad">منتهٍ منذ ' + (-left) + ' يوم</span>' : left <= 60 ? ' · <span class="bad">يبقى ' + left + ' يوم</span>' : ' · يبقى ' + left + ' يوم') : ''} · ${c.approved || c.signed ? 'معتمد ✅' : 'غير معتمد'} · ${c.received || c.signed ? 'مُستلم ✅' : 'لم يُستلم'}</div>
+        ${c.phone ? `<a class="btn sm sec" style="text-decoration:none;margin-top:6px" href="tel:${esc(c.phone)}">📞 ${esc(c.phone)}</a>` : ''}</div>` : '<div class="muted" style="margin-top:6px">لا يوجد عقد على هذه الوحدة</div>'}
+      <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">
+        <button class="btn sm" onclick="view(inspectUnit,'${u.id}')">جرد ومطابقة</button>
+        ${adm ? `<button class="btn sm sec" onclick="editU('${u.id}')">تعديل</button>${c ? `<button class="btn sm sec" onclick="editC('${c.id}')">العقد</button>` : `<button class="btn sm sec" onclick="editC()">+ عقد</button>`}` : ''}
+      </div></div>`;
+  }).join('') || '<p class="muted">لا توجد وحدات بهذه الحالة</p>'}
+  </div>`;
+}
+window.buildingDetails = buildingDetails;
+
 let DRAFT = null;
 function inspectUnit(uidd) {
   const u = unit(uidd);
@@ -845,7 +894,7 @@ function settings(tab = 'b') {
   if (tab === 's' && !ME.keyMaster) tab = 'b';
   const T = (k, l) => `<button class="btn sm ${tab === k ? '' : 'sec'}" onclick="setTab('${k}')">${l}</button>`;
   let body = '';
-  if (tab === 'b') body = `<label class="btn" style="margin:0 0 10px">⬆ استيراد العمائر والوحدات والعقود (Excel)<input type="file" accept=".xlsx" hidden onchange="bulkImport(this)"></label><button class="btn red" style="margin:0 0 12px" onclick="wipeAll()">مسح كل العمائر والبيانات والبدء من جديد</button>` + S.buildings.map(b => `<div class="card"><b>${esc(b.name)}</b><div class="muted">${esc(b.district || '')}${b.collector ? ' · المحصل: ' + esc(b.collector) : ''} · ${S.units.filter(u => u.bId === b.id).length} وحدة · ${b.lat != null ? `${(+b.lat).toFixed(5)}, ${(+b.lng).toFixed(5)} · نطاق ${b.radius}م` : '<span style="color:#e0a040">⚠ الموقع غير محدد</span>'}</div>
+  if (tab === 'b') body = `<label class="btn" style="margin:0 0 10px">⬆ استيراد العمائر والوحدات والعقود (Excel)<input type="file" accept=".xlsx" hidden onchange="bulkImport(this)"></label><button class="btn red" style="margin:0 0 12px" onclick="wipeAll()">مسح كل العمائر والبيانات والبدء من جديد</button>` + S.buildings.map(b => `<div class="card"><b class="bl" onclick="view(buildingDetails,'${b.id}')">${esc(b.name)} <span class="bl-go">تفاصيل ‹</span></b><div class="muted">${esc(b.district || '')}${b.collector ? ' · المحصل: ' + esc(b.collector) : ''} · ${S.units.filter(u => u.bId === b.id).length} وحدة · ${b.lat != null ? `${(+b.lat).toFixed(5)}, ${(+b.lng).toFixed(5)} · نطاق ${b.radius}م` : '<span style="color:#e0a040">⚠ الموقع غير محدد</span>'}</div>
      <div class="row" style="margin-top:6px"><button class="btn sm" onclick="pickBuilding('${b.id}')">${ic('pin')} تحديد على الخريطة</button><a class="btn sm sec" style="text-decoration:none" href="${gmapsUrl(b.lat, b.lng)}" target="_blank">جوجل</a><button class="btn sm sec" onclick="editB('${b.id}')">تعديل</button><button class="btn sm sec" onclick="addUnits('${b.id}')">+ وحدات</button><button class="btn sm red" onclick="delB('${b.id}')">حذف</button></div></div>`).join('') +
     `<button class="btn" onclick="editB()">+ إضافة عمارة</button>`;
   if (tab === 'u') body = `<div class="units">${S.units.map(u => `<button class="u st-${u.status}" onclick="editU('${u.id}')">${esc(u.no)}<small>${esc(bld(u.bId).name.slice(0, 12))}</small></button>`).join('')}</div>`;
