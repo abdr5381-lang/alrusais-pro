@@ -2,7 +2,14 @@
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(self), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://alrusais-r2-upload.alrusais.workers.dev; connect-src 'self' https://vnkkqnaiixsdtbhyjipd.supabase.co https://alrusais-r2-upload.alrusais.workers.dev; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  X-Permitted-Cross-Domain-Policies: none
+  X-DNS-Prefetch-Control: off
+  Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), serial=(), interest-cohort=(), browsing-topics=()
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://alrusais-r2-upload.alrusais.workers.dev; media-src 'self' blob: https://alrusais-r2-upload.alrusais.workers.dev; connect-src 'self' https://vnkkqnaiixsdtbhyjipd.supabase.co https://alrusais-r2-upload.alrusais.workers.dev; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+/index.html
+  Cache-Control: no-cache
 /assets/*
   Cache-Control: public, max-age=31536000, immutable

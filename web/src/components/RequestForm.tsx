@@ -31,7 +31,7 @@ export default function RequestForm({ unitId, title, sub }: { unitId?: string; t
     const { error } = await supabase.from("viewing_requests").insert(row).then((r) => r, (x) => ({ error: x as Error }));
     if (!error) return setState("done");
     if (isNetworkError(error)) { await enqueue({ type: "viewing", row, created: Date.now() }); return setState("queued"); }
-    setState("idle"); setErr(error.message.includes("تجاوز") ? error.message : "تعذّر إرسال الطلب، تأكد من البيانات وحاول مجدداً");
+    setState("idle"); setErr(error.message.includes("rate_limited") ? "أرسلتَ عدة طلبات خلال وقت قصير، اتصل بنا مباشرة أو حاول بعد ساعة" : error.message.includes("تجاوز") ? error.message : "تعذّر إرسال الطلب، تأكد من البيانات وحاول مجدداً");
   }
 
   if (state === "done" || state === "queued")
