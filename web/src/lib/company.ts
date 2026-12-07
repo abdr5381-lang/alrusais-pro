@@ -3,6 +3,14 @@ export const COMPANY = {
   name: "شركة منصور عبدالمحسن الرصيص العقارية",
   nameEn: "Mansour Abdulmohsin Alrossais Real Estate Co.",
   email: "mansor_alrossais@yahoo.com",
+  address: "7097 شارع الأمير عبدالعزيز بن مساعد بن جلوي، حي المربع، الرياض 12628",
+  mapUrl: "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("7097 Prince Abdulaziz Ibn Mussaed Ibn Jalawi St, Al Murabba, Riyadh 12628"),
+  /** ساعات الدوام: [يوم JS (0=الأحد)، فترات [بداية، نهاية] بالساعة 24] */
+  hours: {
+    weekdays: "السبت – الخميس: 8 ص – 1 م، و4 م – 10 م",
+    friday: "الجمعة: 12 ظهراً – 10 م",
+    sched: { 0: [[8, 13], [16, 22]], 1: [[8, 13], [16, 22]], 2: [[8, 13], [16, 22]], 3: [[8, 13], [16, 22]], 4: [[8, 13], [16, 22]], 5: [[12, 22]], 6: [[8, 13], [16, 22]] } as Record<number, number[][]>,
+  },
   phones: [
     { label: "جوال", show: "050 071 0505", tel: "0500710505" },
     { label: "جوال", show: "050 091 0404", tel: "0500910404" },

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { IClose, IMail, IMenu, IPhone } from "./icons";
+import { IClock, IClose, IMail, IMenu, IPhone, IPin } from "./icons";
+import OpenNow from "./OpenNow";
 import { COMPANY as C } from "../lib/company";
 import "../lux.css";
 
@@ -66,7 +67,10 @@ export default function PublicLayout() {
             <ul className="space-y-2 text-sm text-slate-400">
               {C.phones.map((p) => <li key={p.tel}><a className="inline-flex items-center gap-2 hover:text-gold" href={`tel:${p.tel}`}><IPhone className="h-4 w-4 text-gold" /><span dir="ltr">{p.show}</span></a></li>)}
               <li><a className="inline-flex items-center gap-2 break-all hover:text-gold" href={`mailto:${C.email}`}><IMail className="h-4 w-4 shrink-0 text-gold" /><span dir="ltr">{C.email}</span></a></li>
-              <li className="pt-1">الرياض، المملكة العربية السعودية</li>
+              <li className="flex items-start gap-2 pt-1"><IPin className="mt-1 h-4 w-4 shrink-0 text-gold" /><span>{C.address}</span></li>
+              <li><a className="font-semibold text-gold hover:underline" href={C.mapUrl} target="_blank" rel="noopener noreferrer">افتح الموقع على الخرائط</a></li>
+              <li className="flex items-start gap-2 pt-1"><IClock className="mt-1 h-4 w-4 shrink-0 text-gold" /><span>{C.hours.weekdays}<br />{C.hours.friday}</span></li>
+              <li><OpenNow /></li>
             </ul>
             <Link to="/admin" className="mt-4 inline-block text-xs text-slate-500 hover:text-gold">دخول الموظفين</Link>
           </div>

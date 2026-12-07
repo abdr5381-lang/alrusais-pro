@@ -6,7 +6,8 @@ import { Spinner, useAsync } from "../../components/ui";
 import RequestForm from "../../components/RequestForm";
 import ListingCard from "../../components/ListingCard";
 import Emblem from "../../components/Emblem";
-import { ICheck, IDoc, IMail, IPhone, IShield, ISearch, IWrench } from "../../components/icons";
+import { ICheck, IDoc, IMail, IPhone, IShield, ISearch, IWrench, IBuilding, IStore, IKey, IClock, IPin, IArrow } from "../../components/icons";
+import OpenNow from "../../components/OpenNow";
 import { useTitle } from "../../lib/useTitle";
 import { COMPANY as C } from "../../lib/company";
 
@@ -38,6 +39,17 @@ const steps = [
   ["عاين الشقة", "يرافقك أحد موظفينا ويجيب عن أسئلتك حول العقار والعقد."],
   ["وقّع واستلم", "تُوقَّع العقود ويُجرى محضر تسليم مصوّر قبل دخولك."],
 ];
+const services = [
+  { i: IBuilding, t: "شقق سكنية للإيجار", s: "شقق سكنية في الرياض بعقود موثقة ومحضر تسليم مصوّر عند الدخول." },
+  { i: IStore, t: "معارض تجارية", s: "معارض تجارية للتأجير في الرياض، ضمن محفظتنا العقارية المُدارة." },
+  { i: IKey, t: "إدارة الأملاك", s: "ندير المحفظة العقارية بعقود موثقة تحفظ حقوق الملاك والمستأجرين." },
+  { i: IWrench, t: "الصيانة والتشغيل", s: "منظومة صيانة وتشغيل متكاملة، وبلاغات تُتابَع حتى تُغلق." },
+];
+const eservices: [string, string, string, boolean][] = [
+  ["بلاغ صيانة بالصور", "أبلغ عن العطل من جوالك بصورة وتابع حالته حتى الإغلاق.", "/tenant", false],
+  ["بيانات العقد", "اطّلع على بيانات عقدك من حسابك الخاص في أي وقت.", "/tenant", false],
+  ["طلب معاينة أو استئجار", "اترك طلبك دون حساب، وسيتصل بك أحد موظفينا.", "#request", true],
+];
 const sample = ["الصالة", "المطبخ", "دورة المياه", "غرفة النوم"];
 
 export default function Home() {
@@ -68,6 +80,23 @@ export default function Home() {
             </div>
             <p className="mt-4 text-center font-display text-lg font-bold text-ivory">أكثر من 30 عاماً في إدارة الأملاك</p>
           </div>
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-6xl px-4 pt-14 sm:pt-20">
+        <span className="lux-rule" />
+        <h2 className="lux-h2 mb-3 max-w-xl text-3xl text-ivory sm:text-4xl">خدمات عقارية متكاملة في الرياض</h2>
+        <p className="mb-10 max-w-2xl leading-8 text-slate-300">من تأجير الشقق السكنية والمعارض التجارية إلى إدارة الأملاك والصيانة والتشغيل، في مكان واحد وبخبرة تمتد لأكثر من 30 عاماً.</p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {services.map(({ i: I, t, s }) => (
+            <div key={t} className="chamfer" style={{ ["--c" as string]: "20px" }}>
+              <div className="chamfer-in !p-6">
+                <span className="hex-sm mb-4"><I className="h-6 w-6" /></span>
+                <h3 className="font-display text-xl font-bold text-ivory">{t}</h3>
+                <p className="mt-2 text-sm leading-7 text-slate-400">{s}</p>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -103,6 +132,23 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      <section className="mx-auto max-w-6xl px-4 pb-4">
+        <div className="eservices overflow-hidden rounded-[28px] p-6 sm:p-10">
+          <span className="lux-rule" />
+          <h2 className="lux-h2 text-3xl text-ivory sm:text-4xl">الخدمات الإلكترونية للمستأجر</h2>
+          <p className="mt-3 max-w-2xl leading-8 text-slate-300">بوابة خاصة لكل مستأجر، دون مراجعة ولا اتصال، وبيانات لا يراها إلا أصحاب الصلاحية.</p>
+          <div className="mt-8 grid gap-4 md:grid-cols-3">
+            {eservices.map(([t, s, to, primary]) => {
+              const inner = <><h3 className="font-display text-xl font-bold text-ivory">{t}</h3><p className="mt-2 text-sm leading-7 text-slate-400">{s}</p><span className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-gold">{primary ? "اترك طلبك" : "ادخل إلى البوابة"}<IArrow className="h-4 w-4" /></span></>;
+              return to.startsWith("#")
+                ? <a key={t} href={to} className="es-tile">{inner}</a>
+                : <Link key={t} to={to} className="es-tile">{inner}</Link>;
+            })}
+          </div>
+        </div>
+      </section>
+
 
       <section className="mx-auto max-w-6xl px-4">
         <div className="mb-8 flex items-end justify-between gap-4">
@@ -165,6 +211,12 @@ export default function Home() {
                 <span dir="ltr" className="break-all text-sm font-semibold text-ivory">{C.email}</span>
               </a>
             </div>
+          </div>
+          <div className="mt-6 max-w-md space-y-3 rounded-2xl border border-white/10 p-5">
+            <div className="flex items-center justify-between gap-3"><span className="flex items-center gap-2 font-display text-lg font-bold text-ivory"><IClock className="h-5 w-5 text-gold" />ساعات الدوام</span><OpenNow /></div>
+            <p className="text-sm leading-7 text-slate-300">{C.hours.weekdays}<br />{C.hours.friday}</p>
+            <div className="border-t border-white/10 pt-3 text-sm leading-7 text-slate-300"><span className="flex items-start gap-2"><IPin className="mt-1 h-4 w-4 shrink-0 text-gold" />{C.address}</span>
+              <a href={C.mapUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-2 font-semibold text-gold hover:underline">افتح الموقع على خرائط Google<IArrow className="h-4 w-4" /></a></div>
           </div>
         </div>
         <RequestForm title="طلب معاينة أو استئجار" />

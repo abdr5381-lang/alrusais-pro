@@ -71,3 +71,12 @@
 .lux-h2 { font-family: "Amiri", serif; font-weight: 700; line-height: 1.35; }
 
 @media (prefers-reduced-motion: reduce) { .emblem-in { transition: none; } }
+
+/* أيقونة سداسية صغيرة */
+.hex-sm { display: grid; place-items: center; width: 52px; height: 52px; background: var(--gold-grad); color: #0a1530; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+
+/* لوحة الخدمات الإلكترونية */
+.eservices { background: linear-gradient(160deg, #fffdf6 0%, #f8efd2 100%); box-shadow: inset 0 0 0 1px rgba(184, 137, 43, 0.35), 0 40px 70px -50px rgba(138, 100, 20, 0.5); }
+.es-tile { display: block; background: #fff; border-radius: 18px; padding: 1.4rem; box-shadow: 0 0 0 1px rgba(10, 21, 48, 0.08); transition: transform 0.25s, box-shadow 0.25s; }
+.es-tile:hover { transform: translateY(-3px); box-shadow: 0 0 0 1px rgba(184, 137, 43, 0.7), 0 18px 30px -18px rgba(138, 100, 20, 0.5); }
+@media (prefers-reduced-motion: reduce) { .es-tile { transition: none; } .es-tile:hover { transform: none; } }

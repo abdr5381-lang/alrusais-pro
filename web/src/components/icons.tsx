@@ -19,3 +19,7 @@ export const IShare = mk(<><circle cx="6" cy="12" r="2.500" /><circle cx="18" cy
 export const ISearch = mk(<><circle cx="11" cy="11" r="6.500" /><path d="m20 20-4-4" /></>);
 export const IPhone = mk(<path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z" />);
 export const IMail = mk(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>);
+export const IStore = mk(<><path d="M4 9 5.500 4h13L20 9M4 9v11h16V9M4 9c0 1.700 1.300 2.500 2.700 2.500S9.300 10.700 9.300 9c0 1.700 1.300 2.500 2.700 2.500s2.700-.8 2.700-2.500c0 1.700 1.300 2.500 2.700 2.500S20 10.700 20 9M10 20v-5h4v5" /></>);
+export const IKey = mk(<><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9M16 7l3 3M14 9l2 2" /></>);
+export const IClock = mk(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>);
+export const IHome = mk(<path d="m3 11 9-7 9 7M5 10v10h14V10M10 20v-5h4v5" />);
