@@ -6,7 +6,7 @@ import { COMPANY as C } from "../lib/company";
 import "../lux.css";
 
 const COMPANY = "شركة منصور عبدالمحسن الرصيص العقارية";
-const links: [string, string, boolean?][] = [["/", "الرئيسية", true], ["/listings", "الشقق المتاحة"], ["/tenant", "بوابة المستأجر"]];
+const links: [string, string, boolean?][] = [["/", "الرئيسية", true], ["/listings", "الشقق المتاحة"], ["/app/", "بوابة المستأجر"]];
 
 export default function PublicLayout() {
   const [open, setOpen] = useState(false);
@@ -28,7 +28,7 @@ export default function PublicLayout() {
             <span className="font-display text-[13px] font-bold leading-snug text-ivory sm:text-[15px]">{COMPANY}</span>
           </Link>
           <nav className="hidden items-center gap-1 md:flex" aria-label="التنقل الرئيسي">
-            {links.map(([to, label, end]) => <NavLink key={to} to={to} end={end} className={nav}>{label}</NavLink>)}
+            {links.map(([to, label, end]) => to.startsWith("/app") ? <a key={to} href={to} className={nav({ isActive: false })}>{label}</a> : <NavLink key={to} to={to} end={end} className={nav}>{label}</NavLink>)}
             <a href="/#request" className="pbtn ms-3 !px-5 !py-2.5">اطلب معاينة</a>
           </nav>
           <button className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-white/15 text-ivory md:hidden" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? "إغلاق القائمة" : "فتح القائمة"}>
@@ -37,7 +37,7 @@ export default function PublicLayout() {
         </div>
         {open && (
           <nav className="border-t border-white/10 bg-ink px-4 pb-4 pt-2 md:hidden" aria-label="التنقل الرئيسي">
-            {links.map(([to, label, end]) => <NavLink key={to} to={to} end={end} className={({ isActive }) => `block border-b border-white/5 py-3.5 text-base font-medium ${isActive ? "text-gold" : "text-slate-200"}`}>{label}</NavLink>)}
+            {links.map(([to, label, end]) => to.startsWith("/app") ? <a key={to} href={to} className="block border-b border-white/5 py-3.5 text-base font-medium text-slate-200">{label}</a> : <NavLink key={to} to={to} end={end} className={({ isActive }) => `block border-b border-white/5 py-3.5 text-base font-medium ${isActive ? "text-gold" : "text-slate-200"}`}>{label}</NavLink>)}
             <a href="/#request" className="pbtn mt-4 w-full" onClick={() => setOpen(false)}>اطلب معاينة</a>
             <a href={`tel:${C.phones[0].tel}`} className="pbtn-line mt-3 w-full"><IPhone className="h-5 w-5" />اتصل الآن <span dir="ltr">{C.phones[0].show}</span></a>
           </nav>
@@ -59,8 +59,8 @@ export default function PublicLayout() {
             <ul className="space-y-2 text-sm text-slate-400">
               <li><Link className="hover:text-gold" to="/listings">الشقق المتاحة</Link></li>
               <li><a className="hover:text-gold" href="/#request">اطلب معاينة أو استئجار</a></li>
-              <li><Link className="hover:text-gold" to="/tenant">بوابة المستأجر</Link></li>
-              <li><Link className="hover:text-gold" to="/admin">دخول الموظفين</Link></li>
+              <li><a className="hover:text-gold" href="/app/">بوابة المستأجر</a></li>
+              <li><a className="hover:text-gold" href="/app/">دخول الموظفين</a></li>
             </ul>
           </div>
           <div>
