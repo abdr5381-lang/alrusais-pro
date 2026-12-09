@@ -879,3 +879,8 @@ html[data-theme=light] .tg-open{color:#B48A1E!important;background:#FFF8E1!impor
 .nc-tabs .nc-tab:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 .nc-tabs .nc-tab i{margin:0}
 .nc-lk,.nc-lk.on{text-decoration:none!important}.nc-lk.on{background:rgba(212,175,55,.2);border-radius:8px}
+/* منع انضغاط شريط التبويبات داخل لوحة الإشعارات */
+.nc-h,.nc-act{flex:none!important}
+.nc-tabs{flex:none!important;height:auto!important;min-height:54px;overflow-y:hidden;overflow-x:auto}
+.nc-tabs .nc-tab{min-height:34px}
+.nc-body{min-height:0}
