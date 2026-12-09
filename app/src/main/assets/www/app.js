@@ -32,7 +32,7 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.23 — واجهة الكمبيوتر والآيباد';
+const APP_VERSION = '3.24 — مركز الإشعارات';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'visits'];
@@ -323,7 +323,7 @@ const unit = id => S.units.find(u => u.id === id);
 const unitLabel = u => u ? `${bld(u.bId).name} — ${/^\d/.test(String(u.no)) ? 'شقة ' : ''}${u.no}` : '—';
 
 function hdr(title, back = true) {
-  const n = notifications().filter(x => !S.notifRead.includes(x.k)).length, staff = typeof isStaffUI === 'function' && isStaffUI();
+  const n = window.notifUnread ? notifUnread() : notifications().filter(x => !S.notifRead.includes(x.k)).length, staff = typeof isStaffUI === 'function' && isStaffUI();
   const lead = back && stack.length > 1 ? `<button class="ib gh bk" onclick="appBack()" aria-label="رجوع">${ic('back')}</button>` : staff ? `<button class="ib gh" onclick="openDrawer()" aria-label="القائمة">${HI.menu}</button>` : LOGO('hlogo');
   return `<div class="hdr"><div class="hdr-r">${lead}<b class="hdr-t">${esc(title || 'شركة منصور عبدالمحسن الرصيص العقارية')}</b></div>
     <div class="hdr-l">${ME && !['tech', 'marketing'].includes(ME.role) ? `<button class="ib gh hsync" id="sync" onclick="syncNow()" aria-label="المزامنة"></button><button class="ib gh" onclick="showNotifs()" aria-label="التنبيهات">${HI.bell}${n ? `<span class="badge">${n > 9 ? '9+' : n}</span>` : ''}</button>` : ''}
@@ -512,7 +512,7 @@ function notifications() {
     if (h.status === 'disputed') out.push({ k: 'hd' + h.id + (h.disputes || []).length, t: '⚠ اعتراض على محضر ' + (h.mode === 'in' ? 'تسليم' : 'إخلاء'), b: `${unitLabel(unit(h.unitId))} — ${c.tenant || ''}: ${((h.disputes || []).slice(-1)[0] || {}).note || ''}`.slice(0, 120), go: `view(hoView,'${h.id}')` });
     if (h.status === 'signed') out.push({ k: 'hs' + h.id, t: '✔ وقّع المستأجر محضر ' + (h.mode === 'in' ? 'التسليم' : 'الإخلاء'), b: `${unitLabel(unit(h.unitId))} — ${c.tenant || ''}${h.mode === 'out' ? ' — التلفيات ' + money(h.total) : ''}`, go: `view(hoView,'${h.id}')` }); });
   S.tickets.filter(t => t.priority === 'urgent' && t.status !== 'closed').forEach(t => out.push({ k: 'ur' + t.id, t: '🚨 بلاغ صيانة طارئ', b: `${unitLabel(unit(t.unitId))} — ${t.title.slice(0, 60)}` }));
-  S.contracts.forEach(c => { const left = (new Date(c.end) - now) / D; if (left <= 30) out.push({ k: 'c' + c.id + c.end, t: left < 0 ? 'عقد منتهي' : 'عقد ينتهي قريباً', b: `${unitLabel(unit(c.unitId))} — ${c.tenant} — ينتهي ${fmtD(c.end)}` }); });
+  S.contracts.forEach(c => { const left = (new Date(c.end) - now) / D; if (left <= 60) out.push({ k: 'c' + c.id + c.end + (left < 0 ? 'x' : left <= 7 ? '7' : left <= 30 ? '30' : '60'), t: left < 0 ? 'عقد منتهي' : `عقد ينتهي خلال ${left <= 7 ? 7 : left <= 30 ? 30 : 60} يوماً`, b: `${unitLabel(unit(c.unitId))} — ${c.tenant} — ينتهي ${fmtD(c.end)}` }); });
   S.units.filter(u => u.status === 'vacant_check').forEach(u => { if (!u.lastCheck || now - u.lastCheck > 7 * D) out.push({ k: 'u' + u.id + (u.lastCheck || 0), t: 'تأخر مطابقة شقة شاغرة', b: unitLabel(u) }); });
   S.tickets.filter(t => t.status === 'closed' && now - t.closedAt < 7 * D).forEach(t => out.push({ k: 't' + t.id, t: 'اكتملت أعمال صيانة', b: `${unitLabel(unit(t.unitId))} — ${t.title}` }));
   S.inspections.filter(i => i.status === 'pending').forEach(i => out.push({ k: 'i' + i.id, t: 'مطابقة بانتظار الاعتماد', b: `${unitLabel(unit(i.unitId))} — ${user(i.by).name}` }));

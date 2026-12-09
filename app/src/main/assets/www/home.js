@@ -63,7 +63,7 @@ function homeV2() {
   const disputes = (S.handovers || []).filter(h => h.status === 'disputed').length, hoL = can('handover') ? hoLists() : { inL: [], outL: [], pend: [] }, hoN = hoL.inL.length + hoL.outL.length;
   const late = act.filter(c => { const n = nextPayOf(c); return n && !n.paid && !n.all && n.date < todayStr(); }).length;
   const leadsN = (S.leads || []).filter(l => l.kind === 'lead' && l.status === 'new').length;
-  const unread = notifications().filter(x => !S.notifRead.includes(x.k)).length;
+  const unread = window.notifUnread ? notifUnread() : notifications().filter(x => !S.notifRead.includes(x.k)).length;
   // التنبيه الذكي حسب الأولوية
   let al = null;
   if (urgentT && can('maint')) al = ['🚨', `${urgentT} بلاغ صيانة طارئ مفتوح`, 'اضغط لمتابعة البلاغات وتعيين الفني', "view(maintAdmin)"];
