@@ -906,3 +906,19 @@ html[data-theme=light] .tg-open{color:#B48A1E!important;background:#FFF8E1!impor
 .bs-g{display:grid;grid-template-columns:auto auto 1fr;gap:6px;margin-bottom:8px}.bs-g input{min-width:0;padding:8px;border-radius:8px;border:1px solid rgba(148,163,184,.4);background:transparent;color:inherit;font-family:inherit;font-size:12.5px}
 .bs-f{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.bs-f label{font-size:11px;color:#64748b;display:grid;gap:3px}.bs-f input{padding:7px;border-radius:8px;border:1px solid rgba(148,163,184,.4);background:transparent;color:inherit;font-family:inherit;min-width:0}
 @media(max-width:480px){.bs-g{grid-template-columns:1fr 1fr}.bs-g input{grid-column:1/-1}}
+/* v3.31 معاينة الكشوفات والطباعة الرسمية */
+.rpt-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.rpt-bar .btn{margin:0;width:auto;padding:10px 16px}.rpt-exp{font-size:12px;display:flex;gap:6px;align-items:center}.rpt-exp input{width:110px;padding:6px;border-radius:8px;border:1px solid #cbd5e1}
+.rpt-paper{background:#fff;color:#0f172a;padding:18px;border-radius:12px;overflow-x:auto}.rpt-paper .muted{color:#475569}
+.rpt-meta{font-size:12px;line-height:1.8;text-align:left}.rpt-paper .pp-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:2px solid #0f172a;padding-bottom:10px}
+.rpt-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.rpt-cards>div{border:1px solid #94a3b8;border-radius:8px;padding:8px;text-align:center}.rpt-cards small{display:block;font-size:11px;color:#475569}.rpt-cards b{font-size:15px}.rpt-cards .net{background:#f1f5f9;border-color:#0f172a}
+.rpt-t{width:100%;border-collapse:collapse;font-size:12px}.rpt-t th,.rpt-t td{border:1px solid #64748b;padding:5px 6px;text-align:right}.rpt-t th{background:#e2e8f0}.rpt-t tfoot td{font-weight:800;background:#f1f5f9}.rpt-void td{text-decoration:line-through;color:#94a3b8}
+.rpt-sign{display:flex;justify-content:space-around;margin:28px 0 10px;font-size:13px;text-align:center}
+@media (max-width:600px){.rpt-cards{grid-template-columns:repeat(2,1fr)}}
+@page{size:A4;margin:12mm}
+@media print{
+  html,body{background:#fff!important}#bnav,#drw,#toast,#wm,.hdr,.hdr2,.noprint,.btn{display:none!important}
+  #app,.wrap{padding:0!important;margin:0!important;max-width:none!important;width:100%!important;background:#fff!important}
+  .rpt-paper{width:100%!important;padding:0!important;border:0!important;border-radius:0!important;overflow:visible!important;direction:rtl;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .rpt-t{font-size:10.5px}.rpt-t thead{display:table-header-group}.rpt-t tfoot{display:table-footer-group}.rpt-t tr,.rpt-cards>div,.rpt-sign{break-inside:avoid;page-break-inside:avoid}
+  .rpt-cards{grid-template-columns:repeat(4,1fr)}
+}

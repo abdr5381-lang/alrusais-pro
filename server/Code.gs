@@ -9,7 +9,7 @@ var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var MAX_ACC = 35;    // متر — أضعف دقة GPS مقبولة عند الحضور
 var TOKEN_DAYS = 30;
-var SERVER_VERSION = '3.20';
+var SERVER_VERSION = '3.21';
 // التحديث التلقائي: ملف المحمّل في Apps Script يجلب هذا الكود من GitHub
 var GH_REPO = 'abdr5381-lang/alrusais-pro';
 var APP_NAME = 'شركة منصور الرصيص';
@@ -1560,7 +1560,7 @@ function auditVerify_() {
   } catch (e) { return { ok: null }; }
 }
 // تسجيل عمليات العرض والتصدير الحساسة من الواجهة (فتح الخزنة، تصدير كشف، نسخة احتياطية …)
-var LOG_OK = { 'فتح الخزنة': 'vault', 'تصدير كشف': 'export', 'طباعة كشف': 'export', 'قفل تلقائي — فشل الفتح': 'login', 'فتح القفل': 'login', 'نسخة احتياطية': 'backup' };
+var LOG_OK = { 'فتح الخزنة': 'vault', 'تصدير كشف': 'export', 'طباعة كشف': 'export', 'قفل تلقائي — فشل الفتح': 'login', 'فتح القفل': 'login', 'نسخة احتياطية': 'backup', 'عرض تقرير مالي': 'export' };
 ACTIONS.secLog = function (req, s) {
   if (s.kind !== 'staff') return { ok: false };
   var a = String(req.op || ''); if (!LOG_OK[a]) return { ok: false, error: 'عملية غير معروفة' };

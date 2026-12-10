@@ -49,7 +49,7 @@ window.secWrap = secWrap; window.secUnwrap = secUnwrap;
 
 /* --- 3) صلاحيات --- */
 const isGM = u => !!(u && (u.keyMaster || u.jobRole === 'gm' || /المدير العام/.test(u.title || '')));
-const canExport = () => typeof TENANT !== 'undefined' && TENANT ? true : !!(ME && (isGM(ME) || ME.jobRole === 'director' || /مدير إدارة الأملاك/.test(ME.title || '')));
+const canExport = () => typeof TENANT !== 'undefined' && TENANT ? true : !!(ME && (isGM(ME) || ME.jobRole === 'director' || (typeof acctOk === 'function' && acctOk()) || /مدير إدارة الأملاك/.test(ME.title || '')));
 window.isGM = isGM; window.canExport = canExport;
 const secLog = (op, ref, note) => { try { if (typeof SESSION !== 'undefined' && SESSION && navigator.onLine) api('secLog', { op, ref: ref || '', note: note || '' }).catch(() => {}); } catch (e) {} };
 window.secLog = secLog;
