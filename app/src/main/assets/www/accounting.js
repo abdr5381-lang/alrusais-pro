@@ -1,6 +1,6 @@
 /* ================= مركز المحاسبة والفواتير =================
    فاتورة مركّبة: إيجار + رسوم صيانة العمارة + تلفيات معتمدة + بنود إضافية. الإصدار عبر الخادم (رقم تسلسلي، لا تعديل بعد الإصدار). */
-const acctOk = () => !!(ME && !['tech', 'marketing'].includes(ME.role) && can('acct'));
+const acctOk = () => !!(ME && !['tech', 'marketing'].includes(ME.role) && (can('acct') || ME.keyMaster || (typeof isGM === 'function' && isGM(ME)) || ME.jobRole === 'director'));
 const rnd2 = n => Math.round((+n || 0) * 100) / 100;
 let AF = { b: '', st: 'all', ty: 'all', q: '' }, ACC = null;
 const INV_KIND = { rent: 'إيجار', vat: 'ضريبة القيمة المضافة', mfee: 'رسوم صيانة العمارة', damage: 'تلفيات / أضرار', extra: 'بند إضافي', discount: 'خصم' };
