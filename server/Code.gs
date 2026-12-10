@@ -5,11 +5,11 @@
  * (Execute as: Me — Who has access: Anyone)
  */
 
-var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers', 'leads', 'visits', 'invoices'];
+var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers', 'leads', 'visits', 'invoices', 'payments'];
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var MAX_ACC = 35;    // متر — أضعف دقة GPS مقبولة عند الحضور
 var TOKEN_DAYS = 30;
-var SERVER_VERSION = '3.19';
+var SERVER_VERSION = '3.20';
 // التحديث التلقائي: ملف المحمّل في Apps Script يجلب هذا الكود من GitHub
 var GH_REPO = 'abdr5381-lang/alrusais-pro';
 var APP_NAME = 'شركة منصور الرصيص';
@@ -477,6 +477,7 @@ ACTIONS.pull = function (req, s) {
     allow = function (r, d) {
       if (r.type === 'visits') return !!(s.me.keyMaster || s.me.role === 'admin' || (d && d.by === s.me.id));
       if (r.type === 'invoices') return acctOk_(s.me);
+      if (r.type === 'payments') return !!(acctOk_(s.me) || (d && d.by === s.me.id));
       if (r.type === 'attendance' || r.type === 'attReports') return !!s.me.attManager;
       if (r.type === 'attRequests' || r.type === 'spotChecks') return appr || (d && d.userId === s.me.id);
       if (r.type === 'hrProfiles') return pay || r.id === s.me.id;
@@ -520,6 +521,8 @@ ACTIONS.push = function (req, s) {
       } else if (x.type === 'visits') {
         var vs = visitCreate_(x, s);
         if (vs.ok) { x.data = vs.data; ok = true; } else x.reason = vs.error;
+      } else if (x.type === 'payments') {
+        ok = false; x.reason = 'السدادات تُسجَّل وتُعتمد عبر الخادم فقط';
       } else if (x.type === 'invoices') {
         ok = false; x.reason = 'الفواتير تصدر وتُلغى عبر الخادم فقط';
       } else if (x.type === 'sites') {
@@ -630,6 +633,87 @@ ACTIONS.invoiceVoid = function (req, s) {
     var now = writeRecords_([{ type: 'invoices', id: inv.id, data: inv }]);
     audit_(s.me.id, s.me.name, 'void', 'invoices', inv.id, 'إلغاء فاتورة ' + inv.no + ' — ' + reason.slice(0, 80), null, '');
     return { ok: true, invoice: inv, now: now };
+  });
+};
+
+/* ===== سدادات منصة إيجار: رفع الإيصال ← اعتماد المحاسب/المدير. لا ربط API؛ الرقم المرجعي لا يتكرر؛ المعتمد لا يُعدَّل إلا من المدير ===== */
+var PAY_CH_ = ['ejar_platform', 'bank_transfer', 'pos_mada', 'cash_approved'];
+function payCanSubmit_(me) {
+  if (!me) return false;
+  if (me.keyMaster || acctOk_(me)) return true;
+  if (me.role === 'tech') return false;
+  if (Array.isArray(me.perms)) return me.perms.indexOf('collect') >= 0 || me.perms.indexOf('leasing') >= 0;
+  return me.role === 'admin' || me.role === 'inspector';
+}
+function payClean_(d, me) {
+  var c = findRecord_('contracts', String(d.cid || '')), u = c && findRecord_('units', c.unitId), b = u && findRecord_('buildings', u.bId);
+  if (!c || !u || !b) return { err: 'العقد غير موجود' };
+  var k = parseInt(d.k, 10), amt = r2_(d.amountPaid), ref = String(d.ref || '').trim().replace(/\s+/g, '');
+  if (!(k >= 0 && k < 60)) return { err: 'رقم الدفعة غير صالح' };
+  if (!(amt > 0 && amt < 1e8)) return { err: 'المبلغ المسدد غير صالح' };
+  if (ref.length < 4 || ref.length > 40) return { err: 'الرقم المرجعي في إيجار إلزامي (4 أحرف فأكثر)' };
+  if (PAY_CH_.indexOf(d.channel) < 0) return { err: 'قناة السداد غير صالحة' };
+  var pd = String(d.payDate || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(pd)) return { err: 'تاريخ السداد غير صالح' };
+  return { rec: { cid: c.id, unitId: u.id, bId: b.id, bName: b.name, unitNo: u.no, tenant: c.tenant || '', ejarNo: String(c.ejarNo || d.ejarNo || ''), k: k,
+    due: /^\d{4}-\d{2}-\d{2}$/.test(String(d.due || '')) ? d.due : '', amountDue: r2_(d.amountDue), amountPaid: amt, payDate: pd, channel: d.channel, ref: ref,
+    receipt: String(d.receipt || '').slice(0, 80), notes: String(d.notes || '').slice(0, 300) } };
+}
+function payDup_(all, ref, cid, k, selfId) {
+  for (var i = 0; i < all.length; i++) { var p = all[i]; if (p.id === selfId || p.status === 'rejected') continue;
+    if (String(p.ref).toLowerCase() === String(ref).toLowerCase()) return 'الرقم المرجعي ' + ref + ' مسجّل سابقاً';
+    if (p.cid === cid && p.k === k && p.status === 'verified_paid') return 'هذه الدفعة معتمدة السداد مسبقاً'; }
+  return '';
+}
+ACTIONS.paySubmit = function (req, s) {
+  if (s.kind !== 'staff' || !payCanSubmit_(s.me)) return { ok: false, error: 'غير مصرّح برفع السدادات' };
+  var v = payClean_(req.payment || {}, s.me); if (v.err) return { ok: false, error: v.err };
+  return locked_(function () {
+    var all = allOf_('payments'), dup = payDup_(all, v.rec.ref, v.rec.cid, v.rec.k, ''); if (dup) return { ok: false, error: dup };
+    var rec = v.rec; rec.id = 'pay_' + Utilities.getUuid().slice(0, 12); rec.status = 'pending_verification'; rec.by = s.me.id; rec.byName = s.me.name; rec.at = Date.now(); rec.source = 'manual';
+    var now = writeRecords_([{ type: 'payments', id: rec.id, data: rec }]);
+    audit_(s.me.id, s.me.name, 'create', 'payments', rec.id, 'رفع سداد ' + rec.bName + ' ' + rec.unitNo + ' — ' + rec.amountPaid + ' — مرجع ' + rec.ref, null, '');
+    return { ok: true, payment: rec, now: now };
+  });
+};
+ACTIONS.payDecide = function (req, s) {
+  if (s.kind !== 'staff' || !acctOk_(s.me)) return { ok: false, error: 'الاعتماد للمحاسب والمدير فقط' };
+  var approve = !!req.approve, reason = String(req.reason || '').trim();
+  if (!approve && reason.length < 3) return { ok: false, error: 'سبب الرفض إلزامي' };
+  return locked_(function () {
+    var p = findRecord_('payments', String(req.id || '')); if (!p) return { ok: false, error: 'السداد غير موجود' };
+    if (p.status !== 'pending_verification') return { ok: false, error: 'تمت معالجته مسبقاً' };
+    if (approve) { var dup = payDup_(allOf_('payments'), p.ref, p.cid, p.k, p.id); if (dup) return { ok: false, error: dup }; }
+    p.status = approve ? 'verified_paid' : 'rejected'; p.vBy = s.me.id; p.vByName = s.me.name; p.vAt = Date.now(); if (!approve) p.rejectReason = reason.slice(0, 300);
+    var now = writeRecords_([{ type: 'payments', id: p.id, data: p }]);
+    audit_(s.me.id, s.me.name, approve ? 'approve' : 'reject', 'payments', p.id, (approve ? 'اعتماد سداد ' : 'رفض سداد ') + p.bName + ' ' + p.unitNo + ' — مرجع ' + p.ref + (approve ? '' : ' — ' + reason.slice(0, 60)), null, '');
+    return { ok: true, payment: p, now: now };
+  });
+};
+ACTIONS.payImport = function (req, s) {
+  if (s.kind !== 'staff' || !acctOk_(s.me)) return { ok: false, error: 'استيراد كشف إيجار للمحاسب والمدير فقط' };
+  var rows = req.rows; if (!Array.isArray(rows) || !rows.length || rows.length > 300) return { ok: false, error: 'الحد الأقصى 300 سداد في الدفعة الواحدة' };
+  return locked_(function () {
+    var all = allOf_('payments'), out = [], skipped = [], recs = [];
+    rows.forEach(function (d, i) {
+      var v = payClean_(Object.assign({ channel: 'ejar_platform' }, d), s.me); if (v.err) { skipped.push({ i: i, why: v.err }); return; }
+      var dup = payDup_(all.concat(recs), v.rec.ref, v.rec.cid, v.rec.k, ''); if (dup) { skipped.push({ i: i, why: dup }); return; }
+      var r = v.rec; r.id = 'pay_' + Utilities.getUuid().slice(0, 12); r.status = 'verified_paid'; r.by = s.me.id; r.byName = s.me.name; r.at = Date.now(); r.vBy = s.me.id; r.vByName = s.me.name; r.vAt = r.at; r.source = 'import';
+      recs.push(r); out.push(r);
+    });
+    var now = recs.length ? writeRecords_(recs.map(function (r) { return { type: 'payments', id: r.id, data: r }; })) : 0;
+    audit_(s.me.id, s.me.name, 'import', 'payments', '', 'استيراد كشف إيجار: ' + recs.length + ' سداد معتمد، تخطي ' + skipped.length, null, '');
+    return { ok: true, payments: out, skipped: skipped, now: now };
+  });
+};
+ACTIONS.payRevoke = function (req, s) {
+  if (s.kind !== 'staff' || !s.me.keyMaster) return { ok: false, error: 'تعديل السداد المعتمد للمدير فقط' };
+  var reason = String(req.reason || '').trim(); if (reason.length < 5) return { ok: false, error: 'سبب التراجع إلزامي' };
+  return locked_(function () {
+    var p = findRecord_('payments', String(req.id || '')); if (!p || p.status !== 'verified_paid') return { ok: false, error: 'السداد غير معتمد' };
+    p.status = 'rejected'; p.rejectReason = 'تراجع عن الاعتماد: ' + reason.slice(0, 250); p.revokedBy = s.me.id; p.vAt = Date.now();
+    var now = writeRecords_([{ type: 'payments', id: p.id, data: p }]);
+    audit_(s.me.id, s.me.name, 'revoke', 'payments', p.id, 'تراجع عن اعتماد سداد مرجع ' + p.ref + ' — ' + reason.slice(0, 60), null, '');
+    return { ok: true, payment: p, now: now };
   });
 };
 
