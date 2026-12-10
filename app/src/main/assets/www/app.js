@@ -32,11 +32,11 @@ const photoGetLocal = id => tx('photos', 'readonly', s => s.get(id));
 let S;
 
 /* ================= الخادم السحابي (Google Apps Script) ================= */
-const APP_VERSION = '3.26 — مركز الإشعارات';
+const APP_VERSION = '3.27 — المحاسبة والفواتير';
 const API = 'https://script.google.com/macros/s/AKfycbz_OAeAC1ekxOWDgp4o0I-Gil0U5_-O2dx5pbhNP481kMZOtUx2qpos5pFLUOHyNroR/exec';
 const CLOUD = !!API;
 const COLS = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'marketers', 'visits'];
-const MERGE_COLS = COLS.concat(['attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers', 'leads']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
+const MERGE_COLS = COLS.concat(['attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers', 'leads', 'invoices']); // الحضور لا يُرفع إلا مباشرة ولا يُعدّل
 let SESSION = null, SNAP = {}, syncing = false, syncTimer = null, pendingPhotos = [], lastSyncOk = 0;
 
 let TIME_ANCHOR = null; // مرساة وقت الخادم (ساعة رتيبة لا يغيّرها المستخدم)
@@ -326,7 +326,7 @@ function hdr(title, back = true) {
   const n = window.notifUnread ? notifUnread() : notifications().filter(x => !S.notifRead.includes(x.k)).length, staff = typeof isStaffUI === 'function' && isStaffUI();
   const lead = back && stack.length > 1 ? `<button class="ib gh bk" onclick="appBack()" aria-label="رجوع">${ic('back')}</button>` : staff ? `<button class="ib gh" onclick="openDrawer()" aria-label="القائمة">${HI.menu}</button>` : LOGO('hlogo');
   return `<div class="hdr"><div class="hdr-r">${lead}<b class="hdr-t">${esc(title || 'شركة منصور عبدالمحسن الرصيص العقارية')}</b></div>
-    <div class="hdr-l">${ME && !['tech', 'marketing'].includes(ME.role) ? `<button class="ib gh hsync" id="sync" onclick="syncNow()" aria-label="المزامنة"></button><button class="ib gh" onclick="showNotifs()" aria-label="التنبيهات">${HI.bell}${n ? `<span class="badge">${n > 9 ? '9+' : n}</span>` : ''}</button>` : ''}
+    <div class="hdr-l">${ME && !['tech', 'marketing'].includes(ME.role) ? `<button class="ib gh hsync" id="sync" onclick="syncNow()" aria-label="المزامنة"></button>${typeof acctOk === 'function' && acctOk() ? `<button class="ib gh" onclick="view(acctHub)" aria-label="المحاسبة">🧾${window.acctBadge && acctBadge() ? `<span class="badge">${acctBadge() > 9 ? '9+' : acctBadge()}</span>` : ''}</button>` : ''}<button class="ib gh" onclick="showNotifs()" aria-label="التنبيهات">${HI.bell}${n ? `<span class="badge">${n > 9 ? '9+' : n}</span>` : ''}</button>` : ''}
     ${staff ? '' : `<button class="ib gh" onclick="langSheet()" aria-label="اللغة">🌐</button><button class="ib gh" onclick="logout()" aria-label="خروج">${ic('logout')}</button>`}</div></div>`;
 }
 function renderHeaderSync() {

@@ -5,16 +5,17 @@
 const MODS = {
   dash: 'لوحة القيادة والمؤشرات', units: 'المطابقة والجرد الميداني', contracts: 'العقود والتقبيل والترحيل', collect: 'التحصيل وتسجيل السداد',
   handover: 'التسليم والاستلام', maint: 'إدارة الصيانة والبلاغات', leasing: 'التأجير والشواغر والإعلانات', field: 'المعاينات الميدانية (GPS)',
-  hr: 'الموارد البشرية والرواتب', settings: 'الإعدادات ولائحة الأسعار'
+  hr: 'الموارد البشرية والرواتب', acct: 'المحاسبة والفواتير', settings: 'الإعدادات ولائحة الأسعار'
 };
 const ROLE_MATRIX = {
-  general_manager: { title: 'المدير العام', base: 'admin', landing: 'لوحة القيادة التنفيذية والتقارير', go: 'home', mods: ['dash', 'units', 'contracts', 'collect', 'handover', 'maint', 'leasing', 'hr'] },
+  general_manager: { title: 'المدير العام', base: 'admin', landing: 'لوحة القيادة التنفيذية والتقارير', go: 'home', mods: ['dash', 'units', 'contracts', 'collect', 'handover', 'maint', 'leasing', 'hr', 'acct'] },
   director: { title: 'مدير إدارة الأملاك والمشاريع', base: 'admin', landing: 'لوحة التحكم الشاملة (صلاحية كاملة)', go: 'home', mods: Object.keys(MODS) },
   engineer: { title: 'مهندس مشاريع / تشغيل', base: 'inspector', landing: 'الصيانة والبلاغات واعتماد الأعمال', go: 'maint', mods: ['maint', 'units', 'handover'] },
   supervisor: { title: 'مشرف تشغيل وصيانة', base: 'inspector', landing: 'رادار العمليات الميدانية وتوزيع المهام', go: 'maint', mods: ['maint', 'handover', 'units'], approvals: ['supervisor'] },
   marketing_head: { title: 'رئيس قسم التسويق والعقود', base: 'inspector', landing: 'مركز العقود والتقبيل والتسويق', go: 'contracts', mods: ['contracts', 'collect', 'leasing', 'handover'] },
   marketer: { title: 'مسوق عقاري', base: 'inspector', landing: 'قسم التسويق والشقق الشاغرة', go: 'leasing', mods: ['leasing'] },
   field_marketer: { title: 'مسوق ميداني', base: 'inspector', landing: 'رادار المعاينات الميدانية والشواغر القريبة (GPS)', go: 'field', mods: ['field', 'leasing'] },
+  accountant: { title: 'محاسب', base: 'inspector', landing: 'مركز المحاسبة والفواتير', go: 'acct', mods: ['acct', 'collect', 'dash'] },
   collector: { title: 'محصل مالي', base: 'inspector', landing: 'قسم التحصيل وجدولة الدفعات', go: 'collect', mods: ['collect'] },
   inspector: { title: 'مراقب جرد وتسليم', base: 'inspector', landing: 'قسم الجرد والتسليم والإخلاء', go: 'handover', mods: ['handover', 'units'] },
   technician: { title: 'فني صيانة (سباك/كهربائي/دهان)', base: 'tech', landing: 'قسم الصيانة والبلاغات الفنية', go: 'tech', mods: [] },
@@ -30,7 +31,7 @@ function landingFn(u) {
   const r = roleOf(u), g = r ? r.go : null;
   if (u.role === 'tech') return techHome;
   if (u.role === 'marketing') return marketingHome;
-  return { maint: maintAdmin, contracts: contractsCenter, leasing: leasing, field: fieldRadar, collect: collectView, handover: handoverCenter }[g] || home;
+  return { acct: acctHub, maint: maintAdmin, contracts: contractsCenter, leasing: leasing, field: fieldRadar, collect: collectView, handover: handoverCenter }[g] || home;
 }
 
 // الدخول التلقائي لشاشة المسمى، مع بقاء «الرئيسية» خلفها للتنقل بين أقسامه

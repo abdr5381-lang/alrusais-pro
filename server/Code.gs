@@ -5,11 +5,11 @@
  * (Execute as: Me — Who has access: Anyone)
  */
 
-var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers', 'leads', 'visits'];
+var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users', 'config', 'marketers', 'attendance', 'attReports', 'attRequests', 'sites', 'hrProfiles', 'payAdjust', 'spotChecks', 'handovers', 'leads', 'visits', 'invoices'];
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var MAX_ACC = 35;    // متر — أضعف دقة GPS مقبولة عند الحضور
 var TOKEN_DAYS = 30;
-var SERVER_VERSION = '3.18';
+var SERVER_VERSION = '3.19';
 // التحديث التلقائي: ملف المحمّل في Apps Script يجلب هذا الكود من GitHub
 var GH_REPO = 'abdr5381-lang/alrusais-pro';
 var APP_NAME = 'شركة منصور الرصيص';
@@ -476,6 +476,7 @@ ACTIONS.pull = function (req, s) {
     var pay = !!(s.me.keyMaster || s.me.payroll), appr = isApprover_(s.me);
     allow = function (r, d) {
       if (r.type === 'visits') return !!(s.me.keyMaster || s.me.role === 'admin' || (d && d.by === s.me.id));
+      if (r.type === 'invoices') return acctOk_(s.me);
       if (r.type === 'attendance' || r.type === 'attReports') return !!s.me.attManager;
       if (r.type === 'attRequests' || r.type === 'spotChecks') return appr || (d && d.userId === s.me.id);
       if (r.type === 'hrProfiles') return pay || r.id === s.me.id;
@@ -519,6 +520,8 @@ ACTIONS.push = function (req, s) {
       } else if (x.type === 'visits') {
         var vs = visitCreate_(x, s);
         if (vs.ok) { x.data = vs.data; ok = true; } else x.reason = vs.error;
+      } else if (x.type === 'invoices') {
+        ok = false; x.reason = 'الفواتير تصدر وتُلغى عبر الخادم فقط';
       } else if (x.type === 'sites') {
         ok = !!(s.me.keyMaster || s.me.attManager);
       } else if (x.type === 'hrProfiles' || x.type === 'payAdjust') {
@@ -567,6 +570,68 @@ ACTIONS.push = function (req, s) {
   });
 };
 
+
+/* ===== المحاسبة والفواتير: الإصدار والإلغاء عبر الخادم فقط — الرقم التسلسلي من الخادم، والفاتورة لا تُعدَّل بعد الإصدار ===== */
+var INV_KINDS_ = ['rent', 'vat', 'mfee', 'damage', 'extra', 'discount'];
+function acctOk_(me) {
+  if (!me) return false;
+  if (me.keyMaster) return true;
+  if (Array.isArray(me.perms)) return me.perms.indexOf('acct') >= 0 && me.role !== 'tech' && me.role !== 'marketing';
+  return me.role === 'admin';
+}
+function r2_(n) { return Math.round(Number(n) * 100) / 100; }
+function sha256hex_(txt) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, txt, Utilities.Charset.UTF_8).map(function (b) { return ('0' + (b < 0 ? b + 256 : b).toString(16)).slice(-2); }).join('');
+}
+ACTIONS.invoiceIssue = function (req, s) {
+  if (s.kind !== 'staff' || !acctOk_(s.me)) return { ok: false, error: 'إصدار الفواتير للمحاسب والإدارة فقط' };
+  var d = req.invoice || {};
+  var c = findRecord_('contracts', String(d.cid || '')), u = c && findRecord_('units', c.unitId), b = u && findRecord_('buildings', u.bId);
+  if (!c || !u || !b) return { ok: false, error: 'العقد أو الوحدة غير موجودة' };
+  if (!Array.isArray(d.lines) || !d.lines.length || d.lines.length > 30) return { ok: false, error: 'بنود الفاتورة غير صالحة' };
+  var lines = [], sub = 0, vat = 0, bad = '';
+  d.lines.forEach(function (l) {
+    var amt = r2_(l && l.amt), t = String((l && l.t) || '').trim().slice(0, 120), k = l && l.kind;
+    if (INV_KINDS_.indexOf(k) < 0 || !t || !isFinite(amt) || Math.abs(amt) > 1e8 || amt === 0) { bad = 'بند غير صالح'; return; }
+    if (amt < 0 && k !== 'discount') { bad = 'المبالغ السالبة للخصم فقط'; return; }
+    if (k === 'discount' && amt > 0) amt = -amt;
+    lines.push({ t: t, kind: k, amt: amt, src: String((l && l.src) || '').slice(0, 80) });
+    if (k === 'vat') vat += amt; else sub += amt;
+  });
+  if (bad) return { ok: false, error: bad };
+  sub = r2_(sub); vat = r2_(vat); var total = r2_(sub + vat);
+  if (total <= 0) return { ok: false, error: 'إجمالي الفاتورة يجب أن يكون أكبر من صفر' };
+  return locked_(function () {
+    var all = allOf_('invoices'), srcs = {};
+    all.forEach(function (i) { if (i.status === 'issued') (i.lines || []).forEach(function (l) { if (l.src) srcs[l.src] = i.no; }); });
+    for (var q = 0; q < lines.length; q++) if (lines[q].src && srcs[lines[q].src]) return { ok: false, error: 'هذا البند مفوتر سابقاً في الفاتورة ' + srcs[lines[q].src] };
+    var yr = riyadh_('yyyy'), pre = 'INV-' + yr + '-', mx = 0;
+    all.forEach(function (i) { if (String(i.no).indexOf(pre) === 0) mx = Math.max(mx, parseInt(String(i.no).slice(pre.length), 10) || 0); });
+    var no = pre + ('000' + (mx + 1)).slice(-4), prev = '';
+    all.sort(function (a, z) { return a.at - z.at; }); if (all.length) prev = all[all.length - 1].hash || '';
+    var rec = { id: 'inv_' + no, no: no, cid: c.id, unitId: u.id, bId: b.id, tenant: c.tenant || '', unitNo: u.no, bName: b.name, district: b.district || '',
+      period: String(d.period || '').slice(0, 80), issueDate: riyadh_('yyyy-MM-dd'), dueDate: /^\d{4}-\d{2}-\d{2}$/.test(String(d.dueDate || '')) ? d.dueDate : '',
+      lines: lines, sub: sub, vat: vat, total: total, note: String(d.note || '').slice(0, 300), status: 'issued', by: s.me.id, byName: s.me.name, at: Date.now(), prevHash: prev };
+    rec.hash = sha256hex_(JSON.stringify([rec.no, rec.cid, rec.lines, rec.total, rec.by, rec.at, prev]));
+    var now = writeRecords_([{ type: 'invoices', id: rec.id, data: rec }]);
+    audit_(s.me.id, s.me.name, 'create', 'invoices', rec.id, 'إصدار فاتورة ' + no + ' — ' + rec.bName + ' ' + rec.unitNo + ' — ' + total, null, '');
+    return { ok: true, invoice: rec, now: now };
+  });
+};
+ACTIONS.invoiceVoid = function (req, s) {
+  if (s.kind !== 'staff' || !acctOk_(s.me)) return { ok: false, error: 'إلغاء الفواتير للمحاسب والإدارة فقط' };
+  var reason = String(req.reason || '').trim();
+  if (reason.length < 5) return { ok: false, error: 'سبب الإلغاء إلزامي (5 أحرف على الأقل)' };
+  return locked_(function () {
+    var inv = findRecord_('invoices', String(req.id || ''));
+    if (!inv) return { ok: false, error: 'الفاتورة غير موجودة' };
+    if (inv.status !== 'issued') return { ok: false, error: 'الفاتورة ملغاة مسبقاً' };
+    inv.status = 'void'; inv.voidReason = reason.slice(0, 300); inv.voidBy = s.me.id; inv.voidByName = s.me.name; inv.voidAt = Date.now();
+    var now = writeRecords_([{ type: 'invoices', id: inv.id, data: inv }]);
+    audit_(s.me.id, s.me.name, 'void', 'invoices', inv.id, 'إلغاء فاتورة ' + inv.no + ' — ' + reason.slice(0, 80), null, '');
+    return { ok: true, invoice: inv, now: now };
+  });
+};
 
 /* ===== المتابعة الميدانية للمتعثرين: سجل زيارات لا يُعدَّل ولا يُحذف — الخادم يعيد حساب النطاق ويختم وقته ===== */
 var VISIT_RESULTS_ = ['promise', 'hardship', 'refuse', 'noanswer', 'abandoned', 'paidclaim'];

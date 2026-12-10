@@ -63,7 +63,7 @@ document.addEventListener('click', e => {
 }, true);
 
 /* --- 4) العلامة المائية + منع لقطة الشاشة في الشاشات الحساسة --- */
-const SENSITIVE = new Set(['contractsCenter', 'contractDoc', 'ctReportView', 'vault', 'fullReport', 'reportView', 'hrCenter', 'rbacCenter', 'collectView', 'hoView', 'auditLog', 'secCenter', 'paySlip', 'myPay']);
+const SENSITIVE = new Set(['contractsCenter', 'contractDoc', 'ctReportView', 'vault', 'fullReport', 'reportView', 'hrCenter', 'rbacCenter', 'collectView', 'hoView', 'auditLog', 'secCenter', 'paySlip', 'myPay', 'acctHub', 'invView', 'acctStatement', 'acctInvoices']);
 let wmOn = false, vaultLogged = false;
 function wmRefresh() {
   const top = typeof stack !== 'undefined' && stack[stack.length - 1], name = top && top[0] && top[0].name, on = !!(ME && name && SENSITIVE.has(name));
