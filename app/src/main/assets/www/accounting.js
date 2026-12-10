@@ -53,7 +53,7 @@ function acctHub() {
       <select onchange="AF.ty=this.value;acctHub()">${[['all', 'كل البنود'], ['mf', 'إيجار + رسوم صيانة'], ['rent', 'إيجار فقط']].map(([v, l]) => `<option value="${v}" ${AF.ty === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <input type="search" placeholder="بحث: مستأجر / وحدة / عمارة" value="${esc(AF.q)}" onchange="AF.q=this.value;acctHub()">
     </div>
-    <div class="ac-bar"><button class="btn sm" onclick="view(acctReports)">📑 الكشوفات والتقارير</button><button class="btn sm" onclick="view(ejPayments)">💳 سدادات إيجار${window.payBadge&&payBadge()?` (${payBadge()})`:''}</button><button class="btn sm sec" onclick="view(acctInvoices)">🧾 سجل الفواتير (${valid.length})</button><button class="btn sm sec" onclick="acctFees()">🏢 رسوم صيانة العمائر</button></div>
+    <div class="ac-bar"><button class="btn sm" onclick="view(colHub)">💼 مركز التحصيل</button><button class="btn sm" onclick="view(acctReports)">📑 الكشوفات والتقارير</button><button class="btn sm" onclick="view(ejPayments)">💳 سدادات إيجار${window.payBadge&&payBadge()?` (${payBadge()})`:''}</button><button class="btn sm sec" onclick="view(acctInvoices)">🧾 سجل الفواتير (${valid.length})</button><button class="btn sm sec" onclick="acctFees()">🏢 رسوم صيانة العمائر</button></div>
     <div class="ac-list">${rows.map(r => `<div class="ac-row">
       <div class="ac-r1"><b>${esc(r.b.name)} › ${esc(r.u.no)}</b><span class="ac-st ${ST[r.st][1]}">${ST[r.st][0]}</span></div>
       <div class="ac-r2">${esc(r.c.tenant)} • دفعة ${r.p.k + 1}/${r.n} • ${fmtD(r.p.date)}</div>

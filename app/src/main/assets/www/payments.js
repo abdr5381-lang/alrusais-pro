@@ -9,8 +9,12 @@ let PTAB = 'q', PIMP = null, PQ = null;
 // ← الدفعات المعتمدة تُغلق الدفعة في خطة السداد تلقائياً (فيختفي التأخير ويتحدّث الرصيد في كل الشاشات والإشعارات)
 (function () {
   const base = payPlan; let sig = '', map = {};
-  const verified = () => { const s = pys().length + ':' + pys().reduce((t, p) => t + (p.status === 'verified_paid' ? (p.vAt || 1) : 0), 0); if (s !== sig) { sig = s; map = {}; pys().forEach(p => { if (p.status === 'verified_paid') (map[p.cid] = map[p.cid] || {})[p.k] = true; }); } return map; };
-  payPlan = function (c) { const P = base(c), m = verified()[c.id]; if (m) P.forEach(p => { if (m[p.k]) p.paid = true; }); return P; };
+  const sums = () => { const L = pys().filter(p => p.status === 'verified_paid'), s = L.length + ':' + L.reduce((t, p) => t + (+p.amountPaid || 0) + (p.vAt || 0) % 997, 0); if (s !== sig) { sig = s; map = {}; L.forEach(p => { const m = map[p.cid] || (map[p.cid] = {}); m[p.k] = (m[p.k] || 0) + (+p.amountPaid || 0); }); } return map; };
+  payPlan = function (c) {
+    const P = base(c), m = sums()[c.id];
+    if (m) P.forEach(p => { const add = m[p.k]; if (!add || p.paid) return; const full = p.full || p.amount, part = (p.part || 0) + add; p.full = full; if (part >= full * 0.98) { p.paid = true; p.part = 0; } else { p.part = Math.round(part * 100) / 100; p.amount = Math.round((full - part) * 100) / 100; } });
+    return P;
+  };
 })();
 
 /* ---------------- نموذج رفع إيصال ---------------- */
@@ -43,15 +47,15 @@ window.paySend = async cid => {
   const rec = { cid, k, due: p.date, amountDue: p.amount, amountPaid: amt, payDate: $('#pf_d').value, channel: $('#pf_c').value, ref, receipt: rid, notes: $('#pf_n').value.trim(), ejarNo: c.ejarNo || '' };
   document.querySelector('.modal')?.remove(); await paySubmit(rec);
 };
-async function paySubmit(rec) {
-  let r = null; if (navigator.onLine) r = await api('paySubmit', { payment: rec }).catch(() => null);
+async function paySubmit(rec, direct) {
+  if (direct) rec.__d = 1; let r = null; if (navigator.onLine) r = await api('paySubmit', { payment: rec, direct: !!direct }).catch(() => null);
   if (r && r.ok) { pys().push(r.payment); await kvSet('state', S); toast('أُرسل الإيصال للاعتماد ✅'); return r; }
   if (r && r.error && r.error !== 'unknown_action') { toast(r.error); return r; }          // رفض من الخادم (مكرر/غير صالح)
   const q = (await kvGet('payQ')) || []; q.push(rec); await kvSet('payQ', q); toast(navigator.onLine ? 'حدّث الخادم أولاً — حُفظ الإيصال بالطابور' : 'لا يوجد إنترنت — حُفظ الإيصال وسيُرسل تلقائياً'); return null;
 }
 async function payFlush() {
   if (!ME || !navigator.onLine || !canPaySubmit()) return; const q = (await kvGet('payQ')) || []; if (!q.length) return; const keep = [];
-  for (const rec of q) { const r = await api('paySubmit', { payment: rec }).catch(() => null); if (r && r.ok) pys().push(r.payment); else if (!r || r.error === 'unknown_action') keep.push(rec); }
+  for (const rec of q) { const r = await api('paySubmit', { payment: rec, direct: !!rec.__d }).catch(() => null); if (r && r.ok) pys().push(r.payment); else if (!r || r.error === 'unknown_action') keep.push(rec); }
   await kvSet('payQ', keep); if (keep.length !== q.length) { await kvSet('state', S); toast(`أُرسلت ${q.length - keep.length} إيصالات محفوظة`); }
 }
 window.addEventListener('online', () => setTimeout(payFlush, 1500)); setInterval(payFlush, 60000);
@@ -136,7 +140,7 @@ window.ejCommit = async () => {
   if (!navigator.onLine) return toast('الاعتماد يحتاج اتصالاً بالإنترنت'); if (!confirm(`اعتماد ${go.length} سداد؟ ستُغلق دفعاتها وتتحدّث أرصدة العقود.`)) return;
   let done = 0, skipped = 0;
   for (let i = 0; i < go.length; i += 100) {
-    const batch = go.slice(i, i + 100).map(o => ({ cid: o.c.id, k: o.k, due: o.due, amountDue: o.p.amount, amountPaid: o.amt, payDate: o.pd, channel: 'ejar_platform', ref: o.ref, ejarNo: o.c.ejarNo || '', notes: 'استيراد كشف إيجار: ' + PIMP.name }));
+    const batch = go.slice(i, i + 100).map(o => ({ cid: o.c.id, k: o.k, due: o.due, amountDue: o.p.full || o.p.amount, amountPaid: o.amt, payDate: o.pd, channel: 'ejar_platform', ref: o.ref, ejarNo: o.c.ejarNo || '', notes: 'استيراد كشف إيجار: ' + PIMP.name }));
     const r = await api('payImport', { rows: batch }).catch(() => null);
     if (!r || !r.ok) { toast((r && r.error) === 'unknown_action' ? 'حدّث الخادم أولاً' : ((r && r.error) || 'انقطع الاتصال — أعد المحاولة، المسجّل سابقاً لا يتكرر')); break; }
     r.payments.forEach(p => pys().push(p)); done += r.payments.length; skipped += r.skipped.length;

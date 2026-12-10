@@ -9,7 +9,7 @@ var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var MAX_ACC = 35;    // متر — أضعف دقة GPS مقبولة عند الحضور
 var TOKEN_DAYS = 30;
-var SERVER_VERSION = '3.21';
+var SERVER_VERSION = '3.22';
 // التحديث التلقائي: ملف المحمّل في Apps Script يجلب هذا الكود من GitHub
 var GH_REPO = 'abdr5381-lang/alrusais-pro';
 var APP_NAME = 'شركة منصور الرصيص';
@@ -656,22 +656,25 @@ function payClean_(d, me) {
   var pd = String(d.payDate || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(pd)) return { err: 'تاريخ السداد غير صالح' };
   return { rec: { cid: c.id, unitId: u.id, bId: b.id, bName: b.name, unitNo: u.no, tenant: c.tenant || '', ejarNo: String(c.ejarNo || d.ejarNo || ''), k: k,
     due: /^\d{4}-\d{2}-\d{2}$/.test(String(d.due || '')) ? d.due : '', amountDue: r2_(d.amountDue), amountPaid: amt, payDate: pd, channel: d.channel, ref: ref,
-    receipt: String(d.receipt || '').slice(0, 80), notes: String(d.notes || '').slice(0, 300) } };
+    grp: String(d.grp || '').slice(0, 40), receipt: String(d.receipt || '').slice(0, 80), notes: String(d.notes || '').slice(0, 300) } };
 }
-function payDup_(all, ref, cid, k, selfId) {
+function payDup_(all, ref, cid, k, selfId, grp, due) {
+  var sum = 0;
   for (var i = 0; i < all.length; i++) { var p = all[i]; if (p.id === selfId || p.status === 'rejected') continue;
-    if (String(p.ref).toLowerCase() === String(ref).toLowerCase()) return 'الرقم المرجعي ' + ref + ' مسجّل سابقاً';
-    if (p.cid === cid && p.k === k && p.status === 'verified_paid') return 'هذه الدفعة معتمدة السداد مسبقاً'; }
+    if (String(p.ref).toLowerCase() === String(ref).toLowerCase() && !(grp && p.grp === grp)) return 'الرقم المرجعي ' + ref + ' مسجّل سابقاً';
+    if (p.cid === cid && p.k === k && p.status === 'verified_paid') sum += +p.amountPaid || 0; }
+  if (due > 0 && sum >= due - 0.5) return 'هذه الدفعة مسددة بالكامل مسبقاً';
   return '';
 }
 ACTIONS.paySubmit = function (req, s) {
   if (s.kind !== 'staff' || !payCanSubmit_(s.me)) return { ok: false, error: 'غير مصرّح برفع السدادات' };
   var v = payClean_(req.payment || {}, s.me); if (v.err) return { ok: false, error: v.err };
   return locked_(function () {
-    var all = allOf_('payments'), dup = payDup_(all, v.rec.ref, v.rec.cid, v.rec.k, ''); if (dup) return { ok: false, error: dup };
+    var all = allOf_('payments'), dup = payDup_(all, v.rec.ref, v.rec.cid, v.rec.k, '', v.rec.grp, v.rec.amountDue); if (dup) return { ok: false, error: dup };
     var rec = v.rec; rec.id = 'pay_' + Utilities.getUuid().slice(0, 12); rec.status = 'pending_verification'; rec.by = s.me.id; rec.byName = s.me.name; rec.at = Date.now(); rec.source = 'manual';
+    if (req.direct && acctOk_(s.me)) { rec.status = 'verified_paid'; rec.vBy = s.me.id; rec.vByName = s.me.name; rec.vAt = rec.at; }
     var now = writeRecords_([{ type: 'payments', id: rec.id, data: rec }]);
-    audit_(s.me.id, s.me.name, 'create', 'payments', rec.id, 'رفع سداد ' + rec.bName + ' ' + rec.unitNo + ' — ' + rec.amountPaid + ' — مرجع ' + rec.ref, null, '');
+    audit_(s.me.id, s.me.name, 'create', 'payments', rec.id, (rec.status === 'verified_paid' ? 'تسجيل واعتماد سداد ' : 'رفع سداد ') + rec.bName + ' ' + rec.unitNo + ' — ' + rec.amountPaid + ' — مرجع ' + rec.ref, null, '');
     return { ok: true, payment: rec, now: now };
   });
 };
@@ -682,7 +685,7 @@ ACTIONS.payDecide = function (req, s) {
   return locked_(function () {
     var p = findRecord_('payments', String(req.id || '')); if (!p) return { ok: false, error: 'السداد غير موجود' };
     if (p.status !== 'pending_verification') return { ok: false, error: 'تمت معالجته مسبقاً' };
-    if (approve) { var dup = payDup_(allOf_('payments'), p.ref, p.cid, p.k, p.id); if (dup) return { ok: false, error: dup }; }
+    if (approve) { var dup = payDup_(allOf_('payments'), p.ref, p.cid, p.k, p.id, p.grp, p.amountDue); if (dup) return { ok: false, error: dup }; }
     p.status = approve ? 'verified_paid' : 'rejected'; p.vBy = s.me.id; p.vByName = s.me.name; p.vAt = Date.now(); if (!approve) p.rejectReason = reason.slice(0, 300);
     var now = writeRecords_([{ type: 'payments', id: p.id, data: p }]);
     audit_(s.me.id, s.me.name, approve ? 'approve' : 'reject', 'payments', p.id, (approve ? 'اعتماد سداد ' : 'رفض سداد ') + p.bName + ' ' + p.unitNo + ' — مرجع ' + p.ref + (approve ? '' : ' — ' + reason.slice(0, 60)), null, '');
@@ -696,7 +699,7 @@ ACTIONS.payImport = function (req, s) {
     var all = allOf_('payments'), out = [], skipped = [], recs = [];
     rows.forEach(function (d, i) {
       var v = payClean_(Object.assign({ channel: 'ejar_platform' }, d), s.me); if (v.err) { skipped.push({ i: i, why: v.err }); return; }
-      var dup = payDup_(all.concat(recs), v.rec.ref, v.rec.cid, v.rec.k, ''); if (dup) { skipped.push({ i: i, why: dup }); return; }
+      var dup = payDup_(all.concat(recs), v.rec.ref, v.rec.cid, v.rec.k, '', v.rec.grp, v.rec.amountDue); if (dup) { skipped.push({ i: i, why: dup }); return; }
       var r = v.rec; r.id = 'pay_' + Utilities.getUuid().slice(0, 12); r.status = 'verified_paid'; r.by = s.me.id; r.byName = s.me.name; r.at = Date.now(); r.vBy = s.me.id; r.vByName = s.me.name; r.vAt = r.at; r.source = 'import';
       recs.push(r); out.push(r);
     });
