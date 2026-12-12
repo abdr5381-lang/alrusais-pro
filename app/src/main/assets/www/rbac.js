@@ -45,7 +45,7 @@ function rbacCenter(tab) {
   $('#app').innerHTML = hdr('الموارد البشرية والصلاحيات') + `<div class="wrap tn-x">
     <div class="ho-head"><div>${LOGO('tn-logo')}</div><div class="sp"><b>الموارد البشرية والصلاحيات</b><small>المسمى الوظيفي يحدد شاشة الدخول والأقسام المتاحة</small></div></div>
     <button class="btn sec" style="margin:0 0 8px" onclick="view(tnAccess)">🔑 بيانات دخول المستأجرين (نسيان الدخول)</button><div class="ct-tabs" style="grid-template-columns:1fr 1fr">${T('add', '+ إضافة موظف وصلاحية')}${T('dir', `👥 دليل الموظفين (${S.users.filter(u => !u.disabled).length})`)}</div>
-    ${rbTab === 'dir' ? rbDir() : rbAdd()}</div>`;
+    ${rbTab === 'dir' ? `<input class="tn-in" placeholder="🔍 ابحث بالاسم أو اسم الدخول أو الجوال" oninput="rbFind(this.value)">` + rbDir() : rbAdd()}</div>`;
 }
 window.rbacCenter = rbacCenter;
 function rbAdd() {
@@ -272,3 +272,5 @@ window.tnSend = id => {
   if (typeof A !== 'undefined' && A && A.shareWhatsApp) A.shareWhatsApp(txt); else location.href = `https://wa.me/${ph}?text=${encodeURIComponent(txt)}`;
 };
 window.tnPhone = async id => { const c = S.contracts.find(x => x.id === id); if (!c) return; const v = prompt('جوال المستأجر الجديد (يُستخدم للدخول):', c.phone || ''); if (v == null) return; if (String(v).replace(/\D/g, '').length < 9) return toast('رقم غير صحيح'); c.phone = v.trim(); await save(); toast('تم تحديث الجوال'); tnList(); };
+
+window.rbFind = q => { q = String(q || '').trim().toLowerCase(); document.querySelectorAll('.rb-card').forEach(e => { e.style.display = !q || e.textContent.toLowerCase().includes(q) ? '' : 'none'; }); };
