@@ -44,7 +44,7 @@ function rbacCenter(tab) {
   const T = (k, l) => `<button class="${rbTab === k ? 'on' : ''}" onclick="rbacCenter('${k}')">${l}</button>`;
   $('#app').innerHTML = hdr('الموارد البشرية والصلاحيات') + `<div class="wrap tn-x">
     <div class="ho-head"><div>${LOGO('tn-logo')}</div><div class="sp"><b>الموارد البشرية والصلاحيات</b><small>المسمى الوظيفي يحدد شاشة الدخول والأقسام المتاحة</small></div></div>
-    <div class="ct-tabs" style="grid-template-columns:1fr 1fr">${T('add', '+ إضافة موظف وصلاحية')}${T('dir', `👥 دليل الموظفين (${S.users.filter(u => !u.disabled).length})`)}</div>
+    <button class="btn sec" style="margin:0 0 8px" onclick="view(tnAccess)">🔑 بيانات دخول المستأجرين (نسيان الدخول)</button><div class="ct-tabs" style="grid-template-columns:1fr 1fr">${T('add', '+ إضافة موظف وصلاحية')}${T('dir', `👥 دليل الموظفين (${S.users.filter(u => !u.disabled).length})`)}</div>
     ${rbTab === 'dir' ? rbDir() : rbAdd()}</div>`;
 }
 window.rbacCenter = rbacCenter;
@@ -131,7 +131,7 @@ function rbDir() {
   return L.map(u => { const r = roleOf(u);
     return `<div class="rb-card"><div class="ho-top"><span class="rb-pw sm" onclick="setUserPhoto('${u.id}')" title="صورة الموظف">${avatarHTML(u, 'rb-dav')}<i>📷</i></span><div class="sp"><b>${esc(u.name)}</b><div class="tn-mut">دخول: ${esc(u.user)}${u.phone && u.phone !== u.user ? ' • ' + esc(u.phone) : ''} • النطاق: ${esc(scopeTxt(u))}</div></div><span class="rb-badge">${esc(u.keyMaster ? 'المهندس — صلاحية كاملة' : r ? r.title : (u.title || ROLES[u.role]))}</span></div>
       <div class="rb-land">🎯 يفتح له تلقائياً: <b>${u.keyMaster ? 'لوحة التحكم الكاملة' : r ? r.landing : 'الرئيسية (صلاحيات النظام السابقة)'}</b></div>
-      ${!u.keyMaster ? `<div class="ct-acts"><button class="wa" onclick="rbPreview('${u.id}')">👁️ معاينة شاشته</button><button onclick="rbEdit('${u.id}')">✎ الصلاحيات</button><button class="gold" onclick="rbResend('${u.id}')">📲 إرسال الدخول</button></div>` : ''}</div>`; }).join('');
+      ${!u.keyMaster ? `<div class="ct-acts"><button class="wa" onclick="rbPreview('${u.id}')">👁️ معاينة شاشته</button><button onclick="rbEdit('${u.id}')">✎ الصلاحيات</button><button class="gold" onclick="rbResend('${u.id}')">📲 إرسال الدخول</button><button class="wa" style="background:#ef4444;color:#fff" onclick="rbPurge('${u.id}')">🗑 حذف نهائي</button></div>` : ''}</div>`; }).join('');
 }
 window.rbEdit = id => {
   const u = S.users.find(x => x.id === id); if (!u) return;
@@ -237,3 +237,38 @@ window.colPay = async (id, k) => {
   const P = payPlan(c); c.paidMap = P.map(p => p.paid); c.paidMap[k] = true; (c.payLog = c.payLog || []).push({ k, at: Date.now(), by: ME.id, amount: P[k].amount });
   await save(); toast(`تم تسجيل سداد ${money(P[k].amount)} ✅`); collectView();
 };
+
+/* حذف موظف نهائياً — للمهندس فقط، مع كتابة اسمه للتأكيد */
+window.rbPurge = id => {
+  const u = S.users.find(x => x.id === id); if (!u || u.keyMaster || !ME.keyMaster) return;
+  form('🗑 حذف نهائي — ' + esc(u.name), [{ k: 'c', l: 'اكتب اسم الموظف للتأكيد: ' + esc(u.name) }], async o => {
+    if (String(o.c || '').trim() !== String(u.name).trim()) { toast('الاسم غير مطابق'); return false; }
+    if (!confirm('سيُحذف ' + u.name + ' ورمزه وملفه الوظيفي نهائياً ولا يمكن التراجع. متابعة؟')) return false;
+    const r = await api('userPurge', { userId: id, confirm: o.c }).catch(() => null);
+    if (!r || !r.ok) { toast((r && r.error) === 'unknown_action' ? 'حدّث الخادم أولاً' : ((r && r.error) || 'تعذّر — تأكد من الاتصال')); return false; }
+    S.users = S.users.filter(x => x.id !== id); S.hrProfiles = (S.hrProfiles || []).filter(x => x.id !== id); await kvSet('state', S); toast('تم حذف الموظف نهائياً'); rbacCenter('dir');
+  }, '<p class="muted" style="font-size:12px">يُمحى حسابه ورمزه وبياناته الوظيفية. تبقى سجلات التدقيق والحضور والتذاكر القديمة للمحاسبة.</p>');
+};
+
+/* بيانات دخول المستأجر (رقم العقد + الجوال) — للإدارة والتأجير */
+const tnCanSee = () => !!(ME && (ME.keyMaster || (typeof isGM === 'function' && isGM(ME)) || can('leasing') || can('contracts')));
+window.tnCanSee = tnCanSee;
+let TNQ = '';
+function tnAccess() {
+  if (!tnCanSee()) return home();
+  $('#app').innerHTML = hdr('بيانات دخول المستأجرين') + `<div class="wrap tn-x ac-wrap"><p class="muted" style="font-size:12.5px">المستأجر يدخل البوابة برقم العقد + رقم الجوال المسجّل في العقد. ابحث عنه وأرسل له بياناته.</p><input class="tn-in" placeholder="🔍 اسم المستأجر / الجوال / رقم العقد / الوحدة" value="${esc(TNQ)}" oninput="TNQ=this.value;tnList()"><div id="tn_l"></div></div>`; tnList();
+}
+window.tnAccess = tnAccess;
+window.tnList = () => {
+  const q = String(TNQ).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).toLowerCase().trim(), L = S.contracts.filter(c => !c.vacated && !c.transferred && inScope((unit(c.unitId) || {}).bId)).filter(c => !q || [c.tenant, c.phone, c.no, c.ejarNo, unitLabel(unit(c.unitId))].join(' ').toLowerCase().includes(q)).slice(0, 40);
+  $('#tn_l').innerHTML = L.map(c => { const ph = String(c.phone || '').replace(/\D/g, ''); return `<div class="ac-row"><div class="ac-r1"><b>${esc(c.tenant)}</b></div><div class="ac-r2">${esc(unitLabel(unit(c.unitId)))}</div>
+    <div class="ac-r3"><span>رقم العقد: <b dir="ltr">${esc(c.no || '—')}</b></span><span>الجوال: <b dir="ltr">${ph ? esc(c.phone) : '<span style="color:#ef4444">غير مسجّل</span>'}</b></span></div>
+    <div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" ${ph && c.no ? '' : 'disabled'} onclick="tnSend('${c.id}')">📲 إرسال البيانات واتساب</button><button class="btn sm sec" onclick="tnPhone('${c.id}')">✎ الجوال</button></div></div>`; }).join('') || '<p class="muted" style="text-align:center;margin:24px 0">لا نتائج</p>';
+};
+window.tnSend = id => {
+  const c = S.contracts.find(x => x.id === id); if (!c) return; let ph = String(c.phone || '').replace(/\D/g, ''); if (ph.length === 10 && ph[0] === '0') ph = '966' + ph.slice(1);
+  const txt = `مرحباً ${c.tenant}،\nبيانات دخولك لبوابة المستأجر — شركة منصور عبدالمحسن الرصيص العقارية:\nالرابط: https://alrusais-web.alrusais.workers.dev/app/\nرقم العقد: ${c.no}\nرقم الجوال: ${c.phone}\n(الدخول يكون برقم العقد والجوال المسجّل في العقد)`;
+  if (typeof secLog === 'function') secLog('عرض دخول مستأجر', c.id, c.tenant);
+  if (typeof A !== 'undefined' && A && A.shareWhatsApp) A.shareWhatsApp(txt); else location.href = `https://wa.me/${ph}?text=${encodeURIComponent(txt)}`;
+};
+window.tnPhone = async id => { const c = S.contracts.find(x => x.id === id); if (!c) return; const v = prompt('جوال المستأجر الجديد (يُستخدم للدخول):', c.phone || ''); if (v == null) return; if (String(v).replace(/\D/g, '').length < 9) return toast('رقم غير صحيح'); c.phone = v.trim(); await save(); toast('تم تحديث الجوال'); tnList(); };
