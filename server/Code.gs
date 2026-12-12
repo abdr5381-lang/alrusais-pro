@@ -9,7 +9,7 @@ var TYPES = ['buildings', 'units', 'inspections', 'tickets', 'contracts', 'users
 var GEO_RADIUS = 20; // متر — نطاق الحضور حول موقع العمل
 var MAX_ACC = 35;    // متر — أضعف دقة GPS مقبولة عند الحضور
 var TOKEN_DAYS = 30;
-var SERVER_VERSION = '3.23';
+var SERVER_VERSION = '3.24';
 // التحديث التلقائي: ملف المحمّل في Apps Script يجلب هذا الكود من GitHub
 var GH_REPO = 'abdr5381-lang/alrusais-pro';
 var APP_NAME = 'شركة منصور الرصيص';
@@ -1071,6 +1071,31 @@ ACTIONS.setCreds = function (req, s) {
 };
 
 // حذف موظف نهائياً: تُمحى بياناته ورمزه وملفه الوظيفي ويُبلَّغ كل جهاز بالحذف. يبقى سجل التدقيق وسجلات الحضور والتذاكر التاريخية (مسؤولية محاسبية).
+/* ===== المراقبة المباشرة: حضور الموظف وأي شاشة يفتح (ذاكرة مؤقتة 6 ساعات) + عمليات مسجّلة من سجل التدقيق. للمهندس والمدير العام فقط ===== */
+ACTIONS.presence = function (req, s) {
+  if (s.kind !== 'staff') return { ok: false };
+  var c = CacheService.getScriptCache(), k = 'pres_' + s.me.id, cur = {}, now = Date.now();
+  try { cur = JSON.parse(c.get(k) || '{}'); } catch (e) { cur = {}; }
+  var trail = cur.trail || [], add = Array.isArray(req.trail) ? req.trail.slice(0, 20) : [], scr = String(req.scr || '').slice(0, 60);
+  add.forEach(function (x) { var t = +(x && x.t) || now, sc = String((x && x.s) || '').slice(0, 60); if (sc && t <= now + 60000) trail.push({ t: t, s: sc }); });
+  trail = trail.slice(-80);
+  c.put(k, JSON.stringify({ uid: s.me.id, name: s.me.name, title: s.me.title || '', last: now, scr: scr, since: cur.scr === scr && cur.since ? cur.since : now, trail: trail, dev: devOf_(s) }), 21600);
+  return { ok: true, now: now };
+};
+ACTIONS.presenceList = function (req, s) {
+  if (s.kind !== 'staff' || !isGM_(s.me)) return { ok: false, error: 'المراقبة للمهندس والمدير العام فقط' };
+  var us = allOf_('users').filter(function (u) { return u && !u.disabled && !u.purged && !u.keyMaster; }), keys = us.map(function (u) { return 'pres_' + u.id; }), got = keys.length ? CacheService.getScriptCache().getAll(keys) : {}, out = [];
+  us.forEach(function (u) { var r = null; try { r = got['pres_' + u.id] ? JSON.parse(got['pres_' + u.id]) : null; } catch (e) {} out.push({ uid: u.id, name: u.name, title: u.title || u.role || '', last: r ? r.last : 0, scr: r ? r.scr : '', since: r ? r.since : 0, trail: r ? (req.uid === u.id ? r.trail : []) : [], dev: r ? r.dev : '' }); });
+  return { ok: true, now: Date.now(), users: out };
+};
+ACTIONS.monAudit = function (req, s) {
+  if (s.kind !== 'staff' || !isGM_(s.me)) return { ok: false, error: 'المراقبة للمهندس والمدير العام فقط' };
+  var uid = String(req.uid || ''), since = +req.since || (Date.now() - 12 * 3600e3), sh = auditSh_(), last = sh.getLastRow(); if (last < 2 || !uid) return { ok: true, rows: [] };
+  var start = Math.max(2, last - 1500 + 1), v = sh.getRange(start, 1, last - start + 1, 9).getValues(), rows = [];
+  for (var i = v.length - 1; i >= 0 && rows.length < 150; i--) { if (String(v[i][1]) === uid && +v[i][0] >= since) rows.push({ at: +v[i][0], action: v[i][3], type: v[i][4], summary: String(v[i][6] || '').slice(0, 160) }); }
+  return { ok: true, rows: rows };
+};
+
 ACTIONS.userPurge = function (req, s) {
   if (s.kind !== 'staff' || !s.me.keyMaster) return { ok: false, error: 'حذف الموظفين نهائياً للمهندس عبدالرؤوف فقط' };
   var id = String(req.userId || ''), u = id && findRecord_('users', id);

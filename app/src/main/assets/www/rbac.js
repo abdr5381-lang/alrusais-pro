@@ -44,7 +44,7 @@ function rbacCenter(tab) {
   const T = (k, l) => `<button class="${rbTab === k ? 'on' : ''}" onclick="rbacCenter('${k}')">${l}</button>`;
   $('#app').innerHTML = hdr('الموارد البشرية والصلاحيات') + `<div class="wrap tn-x">
     <div class="ho-head"><div>${LOGO('tn-logo')}</div><div class="sp"><b>الموارد البشرية والصلاحيات</b><small>المسمى الوظيفي يحدد شاشة الدخول والأقسام المتاحة</small></div></div>
-    <button class="btn sec" style="margin:0 0 8px" onclick="view(tnAccess)">🔑 بيانات دخول المستأجرين (نسيان الدخول)</button><div class="ct-tabs" style="grid-template-columns:1fr 1fr">${T('add', '+ إضافة موظف وصلاحية')}${T('dir', `👥 دليل الموظفين (${S.users.filter(u => !u.disabled).length})`)}</div>
+    <button class="btn sec" style="margin:0 0 8px" onclick="view(liveMonitor)">📡 المراقبة المباشرة للموظفين</button><button class="btn sec" style="margin:0 0 8px" onclick="view(tnAccess)">🔑 بيانات دخول المستأجرين (نسيان الدخول)</button><div class="ct-tabs" style="grid-template-columns:1fr 1fr">${T('add', '+ إضافة موظف وصلاحية')}${T('dir', `👥 دليل الموظفين (${S.users.filter(u => !u.disabled).length})`)}</div>
     ${rbTab === 'dir' ? `<input class="tn-in" placeholder="🔍 ابحث بالاسم أو اسم الدخول أو الجوال" oninput="rbFind(this.value)">` + rbDir() : rbAdd()}</div>`;
 }
 window.rbacCenter = rbacCenter;
